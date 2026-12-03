@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kebijakan Privasi Jejak Pajak</title>
+<meta name="description" content="Kebijakan privasi aplikasi Jejak Pajak (Android dan web): data apa yang diproses, untuk apa, dan berapa lama disimpan.">
+<meta name="theme-color" content="#1c2a6e">
+<link rel="icon" type="image/png" sizes="192x192" href="ikon-192.png">
+<style>
+:root{--paper:#f7f4ec;--surface:#fffdf8;--ink:#1a1f3d;--muted:#5b6080;--line:#e2ddcf;--accent:#1c2a6e;--gold:#b07d00;--soft:#e4e7f4}
+@media (prefers-color-scheme: dark){:root{--paper:#0e1330;--surface:#161d45;--ink:#f2efe6;--muted:#a6acc8;--line:#2a3364;--accent:#f2b21b;--gold:#f2b21b;--soft:#1f2754}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:28px;line-height:1.25;margin:0 0 6px}
+h2{font-size:19px;margin:32px 0 8px;color:var(--accent)}
+p,li{color:var(--ink)}
+.meta{color:var(--muted);font-size:14px;margin:0 0 20px}
+.kotak{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:16px 0}
+.ringkas{background:var(--soft);border:0}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:8px 0}
+th,td{text-align:left;vertical-align:top;border-top:1px solid var(--line);padding:9px 8px}
+th{color:var(--muted);font-weight:600;font-size:13px;border-top:0}
+a{color:var(--accent)}
+.wrap-tabel{overflow-x:auto}
+footer{color:var(--muted);font-size:13.5px;margin-top:40px;border-top:1px solid var(--line);padding-top:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>Kebijakan Privasi Jejak Pajak</h1>
+<p class="meta">Berlaku sejak 2 Desember 2026 · untuk aplikasi Android <b>Jejak Pajak</b> (com.jejakpajak.app) dan versi web jejakpajak.pages.dev</p>
+
+<div class="kotak ringkas">
+<b>Ringkasnya:</b> Jejak Pajak tidak memakai akun, tidak menampilkan iklan, dan tidak menjual data. Data Anda (aturan tambahan, riwayat, pengaturan) tersimpan di perangkat Anda sendiri. Yang dikirim ke server hanya pertanyaan Tanya AI yang Anda ajukan, laporan jawaban yang Anda kirim, dan permintaan untuk mengunduh pembaruan data.
+</div>
+
+<h2>1. Tentang aplikasi ini</h2>
+<p>Jejak Pajak adalah aplikasi independen berisi basis data peraturan perpajakan Indonesia: pencarian aturan, silsilah perubahan, perbandingan ketentuan, lampiran, dan fitur tanya-jawab berbasis AI. Jejak Pajak <b>bukan aplikasi resmi dan tidak berafiliasi</b> dengan Direktorat Jenderal Pajak, Kementerian Keuangan, maupun instansi pemerintah lain. Naskah peraturan disusun dari sumber publik, antara lain <a href="https://jdih.kemenkeu.go.id">JDIH Kementerian Keuangan</a>, <a href="https://www.pajak.go.id/id/peraturan">pajak.go.id</a>, dan <a href="https://peraturan.bpk.go.id">peraturan.bpk.go.id</a>.</p>
+
+<h2>2. Data yang tersimpan di perangkat Anda</h2>
+<p>Data berikut disimpan di penyimpanan aplikasi pada perangkat Anda dan tidak dikirim kepada kami:</p>
+<ul>
+<li>data peraturan dan naskah yang diunduh, serta aturan yang Anda tambahkan sendiri;</li>
+<li>riwayat pertanyaan dan jawaban Tanya AI (20 terakhir);</li>
+<li>pengaturan tampilan dan pilihan Anda;</li>
+<li>kode acak perangkat untuk menghitung jatah harian Tanya AI (lihat bagian 3).</li>
+</ul>
+<p>Lampiran dan jawaban yang Anda unduh sebagai PDF disimpan di folder Download/Jejak Pajak di perangkat Anda. Semua data di perangkat terhapus bila Anda menghapus data aplikasi atau mencopot pemasangannya.</p>
+
+<h2>3. Data yang dikirim ke server</h2>
+<div class="wrap-tabel">
+<table>
+<tr><th>Fitur</th><th>Data yang dikirim</th><th>Tujuan</th><th>Lama disimpan</th></tr>
+<tr><td>Pembaruan data dan lampiran</td><td>Permintaan unduh berkas. Seperti setiap situs web, server menerima alamat IP dan informasi teknis browser/perangkat.</td><td>Mengirim data peraturan dan lampiran terbaru</td><td>Tidak kami simpan. Penyedia hosting (Cloudflare, GitHub) dapat mencatat log teknis menurut kebijakan mereka.</td></tr>
+<tr><td>Tanya AI</td><td>Teks pertanyaan Anda (maks. 500 huruf), potongan pasal peraturan yang relevan, dan kode acak perangkat</td><td>Menyusun jawaban dan menghitung jatah harian (10 pertanyaan per perangkat)</td><td>Pertanyaan tidak kami simpan di server. Penghitung jatah per kode perangkat dihapus otomatis setelah sekitar 3 hari.</td></tr>
+<tr><td>Laporkan jawaban</td><td>Alasan laporan, keterangan yang Anda tulis, pertanyaan, jawaban AI, rujukan aturan, dan 8 karakter awal kode acak perangkat</td><td>Meninjau dan memperbaiki jawaban AI yang keliru atau tidak pantas</td><td>180 hari, lalu terhapus otomatis</td></tr>
+</table>
+</div>
+<p>Kode acak perangkat dibuat oleh aplikasi saat pertama kali dipakai. Kode ini <b>bukan</b> nomor perangkat keras, nomor telepon, atau ID iklan, dan tidak dikaitkan dengan nama atau akun mana pun.</p>
+
+<h2>4. Pemrosesan oleh penyedia AI</h2>
+<p>Untuk menyusun jawaban Tanya AI, pertanyaan dan potongan pasal diteruskan dari server kami (Cloudflare Workers) ke penyedia model bahasa DeepSeek, melalui penyedia akses API pihak ketiga. Data itu hanya dipakai untuk membuat jawaban atas pertanyaan Anda. <b>Jangan menulis data pribadi, NPWP/NIK, atau data wajib pajak dalam pertanyaan.</b></p>
+
+<h2>5. Yang tidak kami lakukan</h2>
+<ul>
+<li>Tidak ada akun, login, atau pendaftaran.</li>
+<li>Tidak ada iklan dan tidak ada SDK iklan, analitik, atau pelacak pihak ketiga di aplikasi Android.</li>
+<li>Tidak meminta izin lokasi, kontak, kamera, mikrofon, atau SMS.</li>
+<li>Tidak menjual, menyewakan, atau membagikan data kepada pihak lain untuk tujuan pemasaran.</li>
+</ul>
+<p>Versi web memakai Cloudflare Web Analytics, yang menghitung kunjungan tanpa cookie dan tanpa mengenali pengunjung secara pribadi.</p>
+
+<h2>6. Keamanan</h2>
+<p>Seluruh komunikasi antara aplikasi dan server memakai koneksi terenkripsi (HTTPS). API key layanan Tanya AI hanya tersimpan di server dan tidak ada di dalam aplikasi.</p>
+
+<h2>7. Anak-anak</h2>
+<p>Jejak Pajak ditujukan bagi pengguna dewasa yang membutuhkan informasi perpajakan dan tidak ditujukan untuk anak-anak. Kami tidak dengan sengaja mengumpulkan data dari anak-anak.</p>
+
+<h2>8. Pilihan dan hak Anda</h2>
+<ul>
+<li>Anda dapat memakai aplikasi tanpa Tanya AI. Tanpa fitur itu, tidak ada isi yang Anda tulis yang dikirim ke server.</li>
+<li>Hapus riwayat dan data lokal melalui Setelan &gt; Aplikasi &gt; Jejak Pajak &gt; Penyimpanan &gt; Hapus data, atau dengan mencopot aplikasi.</li>
+<li>Untuk pertanyaan, atau untuk meminta penghapusan laporan yang pernah Anda kirim, hubungi kami lewat email di bawah dengan menyebutkan perkiraan waktu dan isi laporan.</li>
+</ul>
+
+<h2>9. Perubahan kebijakan</h2>
+<p>Kebijakan ini dapat diperbarui bila fitur aplikasi berubah. Versi terbaru selalu ada di halaman ini, dengan tanggal berlaku di bagian atas.</p>
+
+<h2>10. Kontak</h2>
+<p>Email: <a href="mailto:jejakpajak.official@gmail.com
+">jejakpajak.official@gmail.com
+</a></p>
+
+<footer>Jejak Pajak · aplikasi independen, bukan aplikasi resmi Direktorat Jenderal Pajak atau Kementerian Keuangan.</footer>
+</main>
+</body>
+</html>
