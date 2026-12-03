@@ -347,6 +347,11 @@
 .tq-src .cite{font-size:13px}
 .tq-src .tq-l{font-size:13px;color:var(--muted)}
 .tq-src:hover .cite{text-decoration:underline}
+.tq-aksi{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.tq-lapor{display:grid;gap:10px;border:1px solid var(--line);border-radius:var(--r);padding:12px;background:var(--surface)}
+.tq-lapor-pilih{display:grid;gap:6px;font-size:14px}
+.tq-lapor-pilih label{display:flex;gap:8px;align-items:center;cursor:pointer}
+.tq-lapor textarea{width:100%;font:inherit;font-size:14px}
 .tq-riwayat summary{cursor:pointer}
 .tq-riwayat ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:0}
 .tq-riwayat li button{width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:9px 0;cursor:pointer;display:grid;gap:2px}
@@ -421,16 +426,81 @@
   }
   function tampilHasil(q, teks, pot, catatan, sedang, waktu) {
     ST.potongan = pot;
-    const bisaUnduh = !!teks && !sedang && !ST.jalan && typeof unduhJawabanPdf === 'function';
-    ST.terakhir = bisaUnduh ? { q, jawaban: teks, potongan: pot, waktu: waktu || new Date().toISOString() } : null;
+    const selesai = !!teks && !sedang && !ST.jalan;
+    const bisaUnduh = selesai && typeof unduhJawabanPdf === 'function';
+    ST.terakhir = selesai ? { q, jawaban: teks, potongan: pot, waktu: waktu || new Date().toISOString() } : null;
+    const sudahLapor = selesai && laporanTerkirim(q, teks);
     el.hasil.innerHTML = `<div class="panel tq-jawab">
       <p class="tq-q">${esc(q)}</p>
       <div class="md-out" id="tq-teks">${teks ? htmlJawaban(teks, pot) : ''}${sedang ? `<p class="chain thinking">${esc(sedang)}</p>` : ''}</div>
       ${ST.jalan ? '<div><button class="btn ghost small" type="button" data-tq-stop>Hentikan</button></div>' : ''}
       ${catatan ? `<p class="chain" style="margin:0">${catatan}</p>` : ''}
       ${pot.length ? htmlSumber(pot, !!teks) : ''}
-      ${bisaUnduh ? '<div><button class="btn ghost small" type="button" data-tq-pdf>Unduh jawaban (PDF)</button></div>' : ''}
+      ${selesai ? `<div class="tq-aksi">${bisaUnduh ? '<button class="btn ghost small" type="button" data-tq-pdf>Unduh jawaban (PDF)</button>' : ''}
+        ${sudahLapor ? '<span class="tq-l">Laporan untuk jawaban ini sudah terkirim. Terima kasih.</span>' : '<button class="btn ghost small" type="button" data-tq-lapor>Laporkan jawaban</button>'}</div>
+      <div id="tq-lapor-wadah"></div>` : ''}
     </div>`;
+  }
+
+  /* ---------- Laporan jawaban AI (kebijakan Google Play: konten AI wajib bisa dilaporkan dari dalam aplikasi) ---------- */
+  const KUNCI_LAPOR = 'jejak-aturan-pajak:tanya-lapor:v1';
+  const ALASAN_LAPOR = [
+    ['tidak-pantas', 'Isi tidak pantas atau menyinggung'],
+    ['keliru', 'Informasi keliru atau menyesatkan'],
+    ['rujukan', 'Rujukan aturan salah atau tidak relevan'],
+    ['lain', 'Lainnya'],
+  ];
+  const sidikLapor = (q, teks) => { const t = kunciTanya(q) + '|' + kunciTanya(String(teks || '').slice(0, 4000)); return typeof hash === 'function' ? hash(t) : t.slice(0, 200); };
+  function laporanTerkirim(q, teks) {
+    try { return (JSON.parse(localStorage.getItem(KUNCI_LAPOR) || '[]') || []).includes(sidikLapor(q, teks)); } catch (e) { return false; }
+  }
+  function catatLaporan(q, teks) {
+    try {
+      const v = JSON.parse(localStorage.getItem(KUNCI_LAPOR) || '[]') || [];
+      v.unshift(sidikLapor(q, teks));
+      localStorage.setItem(KUNCI_LAPOR, JSON.stringify(v.slice(0, 50)));
+    } catch (e) {}
+  }
+  function bukaFormLapor() {
+    const w = document.getElementById('tq-lapor-wadah'); if (!w || !ST.terakhir) return;
+    if (w.firstChild) { w.innerHTML = ''; return; }
+    w.innerHTML = `<form class="tq-lapor" data-tq-lapor-form>
+      <p class="tq-q" style="font-size:14px">Laporkan jawaban ini</p>
+      <div class="tq-lapor-pilih">${ALASAN_LAPOR.map(([v, t]) => `<label><input type="radio" name="tq-alasan" value="${v}"> ${esc(t)}</label>`).join('')}</div>
+      <textarea name="tq-catatan" rows="3" maxlength="500" placeholder="Keterangan tambahan (boleh kosong). Jangan tulis data pribadi atau data wajib pajak."></textarea>
+      <p style="margin:0;font-size:13px;color:var(--muted)">Pertanyaan dan jawaban ini ikut terkirim agar bisa ditinjau. Laporan tidak memuat nama atau akun Anda.</p>
+      <div class="tq-aksi"><button class="btn small" type="submit">Kirim laporan</button><button class="btn ghost small" type="button" data-tq-lapor-batal>Batal</button></div>
+    </form>`;
+    const f = w.querySelector('form');
+    f.addEventListener('submit', kirimLapor);
+    f.querySelector('[data-tq-lapor-batal]').onclick = () => { w.innerHTML = ''; };
+    f.scrollIntoView({ block: 'nearest' });
+  }
+  async function kirimLapor(e) {
+    e.preventDefault();
+    const f = e.currentTarget, d = ST.terakhir; if (!d) return;
+    const pilih = f.querySelector('input[name="tq-alasan"]:checked');
+    if (!pilih) { toast('Pilih alasan laporan.'); return; }
+    const tombol = f.querySelector('button[type="submit"]'); tombol.disabled = true; tombol.textContent = 'Mengirim…';
+    const sumber = (d.potongan || []).map(p => { const r = BYID[p.id]; return r ? cite(r) : String(p.sumber || ''); }).slice(0, 6);
+    try {
+      const r = await fetch(ALAMAT + '/lapor', {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'X-Perangkat': PERANGKAT },
+        body: JSON.stringify({ alasan: pilih.value, catatan: String(f.querySelector('textarea').value || '').slice(0, 500),
+          pertanyaan: String(d.q || '').slice(0, MAKS_TANYA), jawaban: String(d.jawaban || '').slice(0, 8000), sumber,
+          waktu: d.waktu, aplikasi: typeof ANDROID !== 'undefined' && ANDROID ? 'android' : 'web' }),
+      });
+      let j = {}; try { j = await r.json(); } catch (x) {}
+      if (!r.ok || !j.ok) throw new Error(j.pesan || 'Laporan belum terkirim. Coba lagi nanti.');
+      catatLaporan(d.q, d.jawaban);
+      const w = document.getElementById('tq-lapor-wadah');
+      if (w) w.innerHTML = '<p class="tq-catat" style="margin:0">Laporan terkirim. Terima kasih, jawaban ini akan ditinjau.</p>';
+      const t = el.hasil.querySelector('[data-tq-lapor]'); if (t) t.remove();
+    } catch (x) {
+      toast(x && x.message && x.message !== 'Failed to fetch' ? x.message : 'Laporan belum terkirim. Periksa koneksi internet.');
+      tombol.disabled = false; tombol.textContent = 'Kirim laporan';
+    }
   }
   function renderRiwayat() {
     const v = muatRiwayat();
@@ -543,6 +613,7 @@
     const b = e.target.closest('[data-tq-buka]'); if (b) { const p = ST.potongan[+b.dataset.tqBuka]; if (p && BYID[p.id]) openDetail(p.id, p.kunci || ''); return; }
     if (e.target.closest('[data-tq-stop]')) { ST.jalan && ST.jalan.abort(); return; }
     const pdf = e.target.closest('[data-tq-pdf]'); if (pdf) { unduhJawabanPdf(ST.terakhir, pdf); return; }
+    if (e.target.closest('[data-tq-lapor]')) { bukaFormLapor(); return; }
     if (e.target.closest('[data-tq-ulang]')) { const q = el.hasil.querySelector('.tq-q'); tanya(q ? q.textContent : el.tanya.value, true); return; }
     const rw = e.target.closest('[data-tq-riwayat]');
     if (rw) { const x = muatRiwayat()[+rw.dataset.tqRiwayat]; if (x) { el.tanya.value = x.q; el.hitung.textContent = `${x.q.length}/${MAKS_TANYA}`; tanya(x.q); window.scrollTo({ top: panel.getBoundingClientRect().top + scrollY - 8 }); } }
