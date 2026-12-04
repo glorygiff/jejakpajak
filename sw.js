@@ -1,7 +1,7 @@
 /* Service worker Jejak Pajak (versi web/PWA). Kerangka aplikasi disimpan supaya bisa dibuka tanpa internet.
    index.html diambil dari jaringan lebih dulu (maks. 4 detik) supaya perbaikan aplikasi langsung sampai;
    data aturan diambil aplikasi sendiri dari /data/ (cadangan: GitHub) dan disimpan di IndexedDB, tidak lewat sini. */
-const CACHE = 'jejak-pajak-d339f1b8d5';
+const CACHE = 'jejak-pajak-995e1675af';
 const INTI = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './ikon-192.png', './ikon-512.png', './ikon-maskable-512.png', './tanya.js', './plex-cond-500.woff2', './plex-cond-600.woff2', './plex-cond-700.woff2', './plex-mono-400.woff2', './plex-mono-500.woff2', './plex-mono-600.woff2', './plex-sans-400.woff2', './plex-sans-400i.woff2', './plex-sans-500.woff2', './plex-sans-600.woff2'];
 self.addEventListener('install', e => {
   // cache:'reload' supaya yang disimpan benar-benar versi terbaru, bukan salinan lama di cache browser
@@ -30,7 +30,10 @@ self.addEventListener('fetch', e => {
     e.respondWith(caches.open('jejak-pajak-vendor').then(c => c.match(e.request).then(r => r || fetch(e.request).then(x => { if(x.ok) c.put(e.request, x.clone()); return x; }))));
     return;
   }
-  if(e.request.mode === 'navigate' || /\/(index\.html)?$/.test(u.pathname)){
+  // halaman lain (mis. privasi.html) langsung ke jaringan: Cloudflare Pages mengalihkan .html ke alamat tanpa .html,
+  // dan jawaban hasil pengalihan tidak boleh dipakai untuk navigasi lewat respondWith (ERR_FAILED)
+  if(e.request.mode === 'navigate' && !/\/(index\.html)?$/.test(u.pathname)) return;
+  if(/\/(index\.html)?$/.test(u.pathname)){
     e.respondWith(dariJaringan(e.request).catch(() => caches.match('./index.html').then(r => r || caches.match('./'))));
     return;
   }
