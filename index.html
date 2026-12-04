@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-nm2yqCOCXkpqKv7LoXVnY20UZr07w6cr2pW3OS83pSQ=' 'sha256-/1y6v6hI8jwhJGUnzgdEc9oFfzcvAm2UuWSK6EWcKMw=' 'sha256-sx4/3vOzcez/HdjDwi0vuPOn3VKRAg2PtNyIlTJnH38=' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-src 'none'; connect-src 'self' https://raw.githubusercontent.com/glorygiff/jejak-pajak-data/main/ https://cloudflareinsights.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-nm2yqCOCXkpqKv7LoXVnY20UZr07w6cr2pW3OS83pSQ=' 'sha256-fWwNkIvL2no5dr3MFhoFFBXZRVMp0NQLq8VupVlxs+E=' 'sha256-sx4/3vOzcez/HdjDwi0vuPOn3VKRAg2PtNyIlTJnH38=' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-src 'none'; connect-src 'self' https://raw.githubusercontent.com/glorygiff/jejak-pajak-data/main/ https://cloudflareinsights.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Jejak Pajak</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -1296,12 +1296,21 @@ async function buatPdfDok(L, spek, opsi){
     }
     return baris.filter(b => b.length);
   };
+  // satu baris digambar per rangkaian huruf yang sama (spasi ikut ditulis), supaya teks PDF bisa dicari per frasa
+  const gambarRun = (b, x, yy, size, fontPaksa, warna) => {
+    for(let i = 0; i < b.length;){
+      const f = fontPaksa || b[i].f; let s = '', w = 0, j = i;
+      while(j < b.length && (fontPaksa || b[j].f) === f){ s += b[j].s; w += b[j].w; j++; }
+      if(s.trim()) hal.drawText(s.replace(/\s+$/, ''), {x, y:yy, size, font:f, color:warna});
+      x += w; i = j;
+    }
+  };
   const tulis = (pot, o) => {
     const size = o.size || 10.5, jarak = o.jarak || size * 1.5, x0 = MX + (o.masuk || 0), baris = susun(pot, size, LEBAR - (o.masuk || 0));
     baris.forEach((b, i) => {
       perlu(jarak); y -= jarak;
       if(i === 0 && o.tanda) hal.drawText(rpdfBersih(o.tanda), {x:x0 - (o.tandaGeser || 12), y, size, font:o.tandaTebal ? FB : F, color:o.warnaTanda || C.teks});
-      let x = x0; for(const k of b){ if(!k.sp) hal.drawText(k.s, {x, y, size, font:o.font || k.f, color:o.warna || C.teks}); x += k.w; }
+      gambarRun(b, x0, y, size, o.font, o.warna || C.teks);
     });
     y -= (o.sesudah || 0);
   };
@@ -1330,7 +1339,7 @@ async function buatPdfDok(L, spek, opsi){
       let x = MX;
       sel.forEach((brs, j) => {
         let yy = y - PAD - UK + 1.5;
-        for(const b of brs){ let xx = x + PAD; for(const k of b){ if(!k.sp) hal.drawText(k.s, {x:xx, y:yy, size:UK, font:k.f, color:kepala ? C.biru : C.teks}); xx += k.w; } yy -= JRK; }
+        for(const b of brs){ gambarRun(b, x + PAD, yy, UK, null, kepala ? C.biru : C.teks); yy -= JRK; }
         x += lebar[j];
       });
       // garis tepi sel
@@ -1361,11 +1370,11 @@ async function buatPdfDok(L, spek, opsi){
   garis();
   tulis([{s:spek.bagian || '', b:true}], {size:8, jarak:16, warna:C.redup, sesudah:2});
   // isi (markdown sederhana seperti tampilan aplikasi)
-  for(const b of rpdfBlok(spek.md)){
-    const pot = b.t === 'tabel' ? [] : rpdfPotong(b.s);
+  for(const b of spek.blok || rpdfBlok(spek.md)){
+    const pot = b.t === 'tabel' ? [] : b.polos ? [{s:b.s, b:false}] : rpdfPotong(b.s);
     if(b.t === 'tabel') tabel(b);
     else if(b.t === 'ul') tulis(pot, {masuk:16, tanda:'•', tandaGeser:11, sesudah:3.5});
-    else if(b.t === 'ol') tulis(pot, {masuk:18, tanda:b.n + '.', tandaGeser:16, sesudah:3.5});
+    else if(b.t === 'ol') tulis(pot, {masuk:b.masuk || 18, tanda:b.tanda || (b.n + '.'), tandaGeser:b.geser || (b.masuk || 18) - 2, sesudah:3.5});
     else if(b.t === 'h') { y -= 4; tulis([{s:b.s.replace(/\*\*/g, ''), b:true}], {size:11.5, sesudah:2}); }
     else { const judulBagian = /^\*\*[^*]+:\*\*\s*$/.test(b.s); if(judulBagian) y -= 5; tulis(pot, {sesudah:judulBagian ? 1 : 6}); }
   }
@@ -1377,7 +1386,7 @@ async function buatPdfDok(L, spek, opsi){
       y -= 10; perlu(tinggi + 4);
       hal.drawRectangle({x:MX, y:y - tinggi, width:LEBAR, height:tinggi, color:warna[0]});
       let yy = y - 6;
-      for(const b of baris){ yy -= 14; let x = MX + 10; for(const k of b){ if(!k.sp) hal.drawText(k.s, {x, y:yy + 3, size:9.5, font:k.f, color:warna[1]}); x += k.w; } }
+      for(const b of baris){ yy -= 14; gambarRun(b, MX + 10, yy + 3, 9.5, null, warna[1]); }
       y -= tinggi;
       continue;
     }
@@ -1464,6 +1473,63 @@ async function unduhRingkasanPdf(id, t){
     if(!BERKAS) toast('Ringkasan diunduh sebagai PDF');
   }catch(e){ toast(e.message || 'Gagal membuat PDF ringkasan'); }
   finally{ pulih(); }
+}
+/* --- Unduh naskah (isi pasal/bagian) sebagai PDF A4 untuk dibaca. Dibuat di perangkat dari teks naskah yang sudah ada;
+   teksnya teks asli PDF (bisa dicari dan disalin). Lampiran tidak ikut: lampiran punya unduhan sendiri. --- */
+function blokNaskah(segs){
+  // tingkat penomoran mengikuti urutan kemunculannya di tiap pasal: biasanya ayat (1) > huruf a. > angka 1.
+  const out = []; let lalu = null, urut = [];
+  const butir = (jenis, tanda, teks) => {
+    let lv = urut.indexOf(jenis); if(lv < 0){ urut.push(jenis); lv = urut.length - 1; }
+    lv = Math.min(lv, 3);
+    out.push({t:'ol', polos:true, tanda, masuk:lv * 20 + 24, geser:22, s:teks});
+  };
+  for(const g of segs){
+    const label = String(g.l || '').replace(/\s*\(\d+\/\d+\)\s*$/, '').trim();   // "Pasal 1 (2/3)" -> "Pasal 1"
+    if(label !== lalu){ if(label && !/^naskah$/i.test(label)) out.push({t:'h', s:label}); lalu = label; urut = []; }
+    for(const raw of String(g.t || '').replace(/\r/g, '').split('\n')){
+      const l = raw.replace(/[ \t]+/g, ' ').trim(); let m;
+      if(!l) continue;
+      if((m = l.match(/^(\(\s*\d{1,3}[a-z]?\s*\))\s+(.+)/i))) butir('ayat', m[1].replace(/\s+/g, ''), m[2]);
+      else if((m = l.match(/^(\d{1,3}[a-z]?[.)])\s+(.+)/))) butir('angka', m[1], m[2]);
+      else if((m = l.match(/^([a-z][.)])\s+(.+)/))) butir('huruf', m[1], m[2]);
+      else out.push({t:'p', polos:true, s:l});
+    }
+  }
+  return out;
+}
+function buatPdfNaskah(L, r, opsi){
+  const N = NASKAH[r.id], segs = N ? N.segs : [];
+  const ket = [...(r._dicabutOleh || []).map(x => BYID[x] ? `dicabut oleh ${cite(BYID[x])}` : ''), ...(r._diubahOleh || []).map(x => BYID[x] ? `diubah oleh ${cite(BYID[x])}` : '')].filter(Boolean);
+  // hanya alamat instansi pemerintah (.go.id) yang disebut "naskah resmi"; sumber lain (situs swasta, arsip publik) tidak
+  // dicantumkan, diganti petunjuk tempat mencari naskah resminya
+  const u = urlAman(samarkan(r.sumber_url || '')), resmi = /^https?:\/\/([^\/]+\.)?go\.id(\/|$)/i.test(u) ? u : '', nLamp = lampDaftar(r).length;
+  const sumber = resmi ? ' Naskah resmi: ' + resmi : ' Naskah resmi dapat dicari di jdih.kemenkeu.go.id, peraturan.bpk.go.id, atau pajak.go.id.';
+  return buatPdfDok(L, {
+    kanan:'Naskah  ·  ' + cite(r), kode:cite(r), label:'TENTANG', judul:r.judul || '', status:r.status,
+    th:[r.th ? `Tahun ${r.th}` : '', ket.slice(0, 3).join(', ')].filter(Boolean).join('  ·  '),
+    bagian:'NASKAH', blok:blokNaskah(segs),
+    kredit:`Teks naskah disusun dari sumber publik dan bisa memuat salah baca; tabel dan tata letak asli tidak disertakan.${nLamp ? ' Lampiran aturan ini diunduh terpisah dari aplikasi.' : ''}${sumber}`,
+    kaki:'Bukan salinan resmi. Bukan aplikasi resmi DJP dan Kementerian Keuangan; sebelum dikutip, cocokkan dengan naskah resmi.',
+    judulDok:`${cite(r)} ${r.judul || ''}`.slice(0, 200), subjek:'Naskah peraturan (Jejak Pajak)',
+  }, opsi);
+}
+let NASKAH_PDF_JALAN = false;
+async function unduhNaskahPdf(id, t){
+  const r = BYID[id];
+  if(!r || !NASKAH[id]){ toast('Naskah aturan ini belum tersedia di aplikasi.'); return; }
+  if(NASKAH_PDF_JALAN) return;
+  NASKAH_PDF_JALAN = true;
+  const besar = NASKAH[id].segs.reduce((n, g) => n + g.t.length, 0) > 300000;
+  const pulih = tombolSibuk(t, besar ? 'Menyiapkan PDF (naskah besar)…' : 'Menyiapkan PDF…');
+  try{
+    const L = await muatPdfLib();
+    await new Promise(ok => setTimeout(ok, 30));   // beri kesempatan tombol berubah sebelum HP sibuk
+    const isi = await buatPdfNaskah(L, r);
+    await simpanBerkas(isi, `Naskah-${cite(r).replace(/[^A-Za-z0-9]+/g, '-')}.pdf`);
+    if(!BERKAS) toast('Naskah diunduh sebagai PDF');
+  }catch(e){ toast(e.message || 'Gagal membuat PDF naskah'); }
+  finally{ NASKAH_PDF_JALAN = false; pulih(); }
 }
 /* ===== Utilities ===== */
 const $ = s => document.querySelector(s);
@@ -3152,11 +3218,11 @@ function openDetail(id, cariNaskah){
     ${(r.poin||[]).length ? `<div class="sect"><span class="label">Poin penting</span><ul class="pts">${r.poin.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
     ${banding.length ? `<div class="rel"><span class="label">Bandingkan isi</span>${banding.map(b => `<button class="linkish" data-banding="${b.lama}|${b.baru}" style="text-align:left">${esc(cite(BYID[b.lama]))} → ${esc(cite(BYID[b.baru]))}${NASKAH[b.lama] && NASKAH[b.baru] ? (BAND_DATA[b.lama + '|' + b.baru] ? ' <span class="siap">· perbandingan siap</span>' : '') : ' (naskah belum lengkap)'}</button>`).join('')}</div>` : ''}
     ${r._topics.length ? `<div class="rel"><span class="label">Ketentuan terkurasi</span>${r._topics.map(tid => { const t = TOPICS.find(x=>x.id===tid); return `<button class="linkish" data-topicjump="${tid}" data-reg="${r.id}" style="text-align:left">${esc(t.judul)} — ${t.versi.length} versi</button>`; }).join('')}</div>` : ''}
-    ${N ? `<details class="sect" ${q ? 'open' : ''}><summary class="label">Baca naskah (${N.segs.length} pasal/bagian)</summary><input type="search" id="nk-q" placeholder="Cari di naskah ini, mis. natura" value="${esc(q)}" autocomplete="off"><div id="nk-list"></div></details>` : ''}
+    ${N ? `<details class="sect" ${q ? 'open' : ''}><summary class="label">Baca naskah (${N.segs.length} pasal/bagian)</summary><input type="search" id="nk-q" placeholder="Cari di naskah ini, mis. natura" value="${esc(q)}" autocomplete="off"><div style="margin-top:8px"><button class="btn ghost small" type="button" data-naskah-pdf>Unduh naskah (PDF)</button></div><div id="nk-list"></div></details>` : ''}
     ${r.latar ? `<details class="sect"><summary class="label">Latar belakang (Menimbang)</summary><p style="margin:6px 0 0">${esc(r.latar)}</p></details>` : ''}
     ${(r.info||[]).length ? `<details class="sect"><summary class="label">Info pengolahan</summary><ul class="pts small">${r.info.map(p => `<li>${esc(p)}</li>`).join('')}</ul></details>` : ''}
     ${r.cek ? '<div class="warnbox">Status atau angka pada aturan ini perlu diverifikasi ke naskah resmi.</div>' : ''}
-    <div class="filters">${urlAman(r.sumber_url) ? `<a class="btn small" href="${esc(urlAman(r.sumber_url))}" target="_blank" rel="noopener">${/jdih\.kemenkeu/i.test(r.sumber_url) ? 'Buka di JDIH' : /bpk\.go\.id/i.test(r.sumber_url) ? 'Buka di BPK' : /pajak\.go\.id/i.test(r.sumber_url) ? 'Buka di pajak.go.id' : 'Buka sumber'} ↗</a>` : ''}<a class="btn ghost small" href="${officialSearch(r)}" target="_blank" rel="noopener">Cari naskah resmi ↗</a>${r.custom && String(r.id).startsWith('c-') ? `<button class="btn danger small" data-del="${esc(r.id)}">Hapus aturan ini</button>` : ''}</div>`;
+    <div class="filters">${urlAman(r.sumber_url) ? `<a class="btn small" href="${esc(urlAman(r.sumber_url))}" target="_blank" rel="noopener">${/jdih\.kemenkeu/i.test(r.sumber_url) ? 'Buka di JDIH' : /bpk\.go\.id/i.test(r.sumber_url) ? 'Buka di BPK' : /pajak\.go\.id/i.test(r.sumber_url) ? 'Buka di pajak.go.id' : 'Buka sumber'} ↗</a>` : ''}${N ? '<button class="btn ghost small" type="button" data-naskah-pdf>Unduh naskah (PDF)</button>' : ''}<a class="btn ghost small" href="${officialSearch(r)}" target="_blank" rel="noopener">Cari naskah resmi ↗</a>${r.custom && String(r.id).startsWith('c-') ? `<button class="btn danger small" data-del="${esc(r.id)}">Hapus aturan ini</button>` : ''}</div>`;
   if(N){ renderNaskahDrawer(r.id, q); $('#nk-q').oninput = e => renderNaskahDrawer(r.id, e.target.value); }
   pasangLampiran(r);
   if($('#scrim').hidden){ $('#scrim').hidden = false; $('#close').focus(); }
@@ -3353,17 +3419,21 @@ async function imporBawaan(){
   try{
     const res = await fetch(info.url || 'data/impor_ke_aplikasi.json');
     if(!res.ok) throw new Error('HTTP ' + res.status);
-    await importText(await res.text());
+    await importText(await res.text(), {bawaan: true});
     saveJSON('jejak-bawaan', cap);
   }catch(e){ toast('Data bawaan gagal dimuat: ' + e.message); }
 }
 
 /* ===== Impor ===== */
-async function importText(txt){
+async function importText(txt, opsi){
   let data;
   try{ data = JSON.parse(txt); }catch(err){ toast('File atau teks bukan JSON yang valid.'); return; }
   const arr = Array.isArray(data) ? data : (data && Array.isArray(data.aturan) ? data.aturan : null);
   if(!arr){ toast('Isi JSON harus berupa daftar aturan atau hasil skrip pengumpul.'); return; }
+  // Data bawaan APK hanya boleh menetapkan versi data bila ia salinan data yang terbit (SALIN-DATA-KE-APK sejak v0.17.50,
+  // "sumber":"terbit": lengkap dengan daftar lampiran). Data bawaan lama (hasil olahan, tanpa lampiran) tidak dipercaya:
+  // versinya dikosongkan supaya aplikasi langsung mengunduh data lengkap dari server.
+  const bawaan = !!(opsi && opsi.bawaan), versiSah = !bawaan || (data && data.sumber === 'terbit');
   const valid = arr.filter(x => x && idAman(x.id) && x.jenis && x.no && x.th && x.judul);
   let baru = 0, ganti = 0, gabung = 0;
   valid.forEach(x => {
@@ -3384,11 +3454,12 @@ async function importText(txt){
     ids.forEach(id => { if(Array.isArray(nas[id])) nas[id] = nas[id].map(g => Array.isArray(g) ? [g[0], samarkan(String(g[1] ?? '')), ...g.slice(2)] : (g && typeof g === 'object' ? {...g, t: samarkan(String(g.t ?? ''))} : g)); });
     ids.forEach(id => pasangNaskah(id, nas[id]));
     const meta = {dibuat: data.dibuat || new Date().toISOString(), versi: data.versi_skrip || '', jumlah: ids.length};
-    if(data.versi_data != null) meta.versi_data = data.versi_data;
+    if(data.versi_data != null && versiSah) meta.versi_data = data.versi_data;
     try{ await idbPut(nas, meta); NASKAH_ST.meta = meta; pesanNaskah = `, isi naskah ${ids.length} aturan tersimpan`; }
     catch(e){ pesanNaskah = `, isi naskah ${ids.length} aturan dimuat tetapi browser menolak menyimpannya (hilang saat halaman ditutup)`; }
   }
-  if(data && !Array.isArray(data) && data.versi_data != null){ const s = pbState(); s.versi = data.versi_data; s.fmt = FORMAT_DATA; pbSimpan(s); renderPembaruan(); }
+  if(data && !Array.isArray(data) && data.versi_data != null && versiSah){ const s = pbState(); s.versi = data.versi_data; s.fmt = FORMAT_DATA; if(bawaan) s.dicek = ''; pbSimpan(s); renderPembaruan(); }
+  else if(bawaan){ const s = pbState(); s.versi = null; s.dicek = ''; pbSimpan(s); renderPembaruan(); }
   refreshAll(); renderNaskahInfo();
   $('#import-msg').textContent = `${baru} aturan baru, ${ganti} diperbarui, ${gabung} digabung ke aturan bawaan${pesanNaskah}` + (valid.length < arr.length ? `, ${arr.length - valid.length} baris dilewati karena tidak lengkap` : '') + (ok ? '.' : '. Browser menolak penyimpanan data aturan, jadi data hilang saat halaman ditutup.');
   toast('Impor selesai');
@@ -3554,6 +3625,7 @@ function init(){
     const bd = e.target.closest('[data-banding]'); if(bd){ const [l, b] = bd.dataset.banding.split('|'); bukaBanding(l, b, topikDariCari(l, b)); return; }
     const rk = e.target.closest('[data-ringkas]'); if(rk && DETAIL_ID){ buatRingkasan(DETAIL_ID); return; }
     const rp = e.target.closest('[data-ring-pdf]'); if(rp && DETAIL_ID){ unduhRingkasanPdf(DETAIL_ID, rp); return; }
+    const np = e.target.closest('[data-naskah-pdf]'); if(np && DETAIL_ID){ unduhNaskahPdf(DETAIL_ID, np); return; }
     const tj = e.target.closest('[data-topicjump]');
     if(tj){ const t = TOPICS.find(x=>x.id===tj.dataset.topicjump); closeDetail(); showTab('bandingkan'); CUR.topic=t.id; const i = t.versi.findIndex(v=>v.reg===tj.dataset.reg); CUR.b = Math.max(1,i); CUR.a = CUR.b-1; renderTopicList(); renderCompare(); window.scrollTo(0,0); return; }
     const d = e.target.closest('[data-del]');
