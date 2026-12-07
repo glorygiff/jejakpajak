@@ -19,7 +19,7 @@
   const AMBANG = 0.5, MAKS_TANYA = 500, MAKS_POTONGAN = 6, MAKS_PER_ATURAN = 2, MAKS_TEKS = 2400, MAKS_TOTAL = 15000;
   // Tambahan sesudah pencarian: bunyi pasal dari aturan pengubah dan ringkasan AI aturan inti.
   // Biasa: maks. 8 potongan / 20.000 huruf. Mode luas (pertanyaan "aspek apa saja"): maks. 14 potongan / 34.000 huruf.
-  const BIASA = { maks: 8, total: 19500, ubah: 2 }, LUAS = { maks: 14, total: 34000, ubah: 3, perAspek: 2 }, MAKS_RINGKAS = 1400;
+  const BIASA = { maks: 8, total: 19500, ubah: 2 }, LUAS = { maks: 14, isi: 12, total: 34000, ubah: 3, jangkar: 3 }, MAKS_RINGKAS = 1400;
   const KUNCI_PERANGKAT = 'jejak-aturan-pajak:perangkat:v1';
   const KUNCI_RIWAYAT = 'jejak-aturan-pajak:tanya-riwayat:v1';
   const CONTOH = [
@@ -233,22 +233,40 @@
     return out;
   }
   // Mode luas: cari per aspek (kata kunci dan aturan per aspek), maks. 2 potongan per aspek, lalu B dan C.
-  function kumpulkanLuas(ekstra) {
+  function kumpulkanLuas(q, ekstra) {
     const aspek = ekstra.aspek.slice(0, 6), hasil = [], ada = new Set(), inti = [];
     let total = 0;
-    const jatah = Math.max(LUAS.perAspek, Math.min(3, Math.floor(10 / aspek.length)));
-    for (const a of aspek) {
-      const r = cariPotongan(a.nama, { kata_kunci: a.kata_kunci || [], aturan: a.aturan || [] }, { tanpaTopik: true });
-      let n = 0;
-      for (const p of r.potongan) {
-        if (n >= jatah) break;
-        const k = p.id + '|' + p.label;
-        if (ada.has(k) || total + p.teks.length > LUAS.total - 6000) continue;
-        ada.add(k); hasil.push({ ...p, aspek: a.nama.slice(0, 70) }); total += p.teks.length; n++;
+    const dicabut = p => (BYID[p.id] || {}).status === 'dicabut';
+    // 1) jangkar: pencarian atas pertanyaan asli (dengan istilah topik, mis. "peternakan") supaya aturan KHUSUS sektor
+    //    (mis. PP 49/2022 Pasal 6 pembebasan PPN ternak/pakan) selalu ikut, walau nama aspek dari AI bersifat umum
+    const nama0 = 'Ketentuan khusus yang menyebut kegiatan/sektor dalam pertanyaan';
+    for (const p of cariPotongan(q, ekstra).potongan) {
+      if (hasil.length >= LUAS.jangkar) break;
+      if (dicabut(p) || /^Ringkasan/.test(p.label)) continue;
+      ada.add(p.id + '|' + p.label); hasil.push({ ...p, aspek: nama0 }); total += p.teks.length;
+    }
+    // 2) per aspek: kumpulkan calon tiap aspek, lalu isi bergiliran (1 per aspek per putaran, maks. 3 per aspek)
+    //    sampai 12 potongan, sehingga sisa 2 tempat untuk pasal pengubah / ringkasan AI
+    const calon = aspek.map(a => cariPotongan(a.nama, { kata_kunci: a.kata_kunci || [], aturan: a.aturan || [] }, { tanpaTopik: true }).potongan
+      .filter(p => !dicabut(p)).map(p => ({ ...p, aspek: a.nama.slice(0, 70) })));
+    const dipakai = aspek.map(() => 0);
+    for (let putaran = 0; putaran < 3; putaran++) {
+      for (let k = 0; k < aspek.length; k++) {
+        if (hasil.length >= LUAS.isi) break;
+        while (calon[k].length) {
+          const p = calon[k].shift(), key = p.id + '|' + p.label;
+          if (ada.has(key) || total + p.teks.length > LUAS.total - 6000) continue;
+          ada.add(key); hasil.push(p); total += p.teks.length; dipakai[k]++; break;
+        }
       }
+    }
+    // urutkan menurut aspek (jangkar dulu), urutan di dalam aspek tetap
+    const urut = [nama0, ...aspek.map(a => a.nama.slice(0, 70))];
+    hasil.sort((x, y) => urut.indexOf(x.aspek) - urut.indexOf(y.aspek));
+    aspek.forEach(a => {
       const v = aturanTerverifikasi(a.aturan).find(id => BYID[id].status !== 'dicabut' && hasil.some(h => h.id === id));
       if (v && !inti.includes(v)) inti.push(v);
-    }
+    });
     return lengkapiPotongan(hasil, LUAS, inti);
   }
 
@@ -633,7 +651,7 @@
     const luas = !!(ekstra && Array.isArray(ekstra.aspek) && ekstra.aspek.length >= 2);
     let potongan;
     if (luas) {
-      potongan = kumpulkanLuas(ekstra);
+      potongan = kumpulkanLuas(q, ekstra);
       if (!potongan.length) potongan = cariPotongan(q, ekstra).potongan;
     } else {
       potongan = cariPotongan(q, ekstra).potongan;
