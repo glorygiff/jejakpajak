@@ -26,7 +26,6 @@
   const POLA_PRIMER = /ternak|peternak|tani|pertanian|kebun|perkebunan|ikan|perikanan|tambak|hutan|kehutanan|sawit|padi|unggas|sapi|ayam|kambing|nelayan/i;
   const ASPEK_BAKU = [
     { nama: 'Kewajiban umum: tarif PPh badan dan orang pribadi (Pasal 17)', pasal: [['uu-7-2021', /Pasal 17 \(1\/2\)$/]] },
-    { nama: 'Kewajiban umum: pengurangan tarif 50% untuk badan beromzet sampai Rp50 miliar (UU PPh Pasal 31E)', pasal: [['uu-36-2008', /› Pasal 31E$/]] },
     { nama: 'Kewajiban umum: PPh final omzet (peredaran bruto) tertentu 0,5% dan siapa yang boleh memakainya',
       pasal: [['pp-20-2026', /› Pasal 56$/], ['pp-20-2026', /› Pasal 57$/]] },
     { nama: 'Kewajiban umum: PPh final persewaan tanah/bangunan (10%)', pasal: [['pp-34-2017', /^Pasal 4$/]] },
