@@ -19,7 +19,21 @@
   const AMBANG = 0.5, MAKS_TANYA = 500, MAKS_POTONGAN = 6, MAKS_PER_ATURAN = 2, MAKS_TEKS = 2400, MAKS_TOTAL = 15000;
   // Tambahan sesudah pencarian: bunyi pasal dari aturan pengubah dan ringkasan AI aturan inti.
   // Biasa: maks. 8 potongan / 20.000 huruf. Mode luas (pertanyaan "aspek apa saja"): maks. 14 potongan / 34.000 huruf.
-  const BIASA = { maks: 8, total: 19500, ubah: 2 }, LUAS = { maks: 14, isi: 12, total: 34000, ubah: 3, jangkar: 3 }, MAKS_RINGKAS = 1400;
+  const BIASA = { maks: 8, total: 19500, ubah: 2 }, LUAS = { maks: 18, isi: 16, total: 42000, ubah: 3, jangkar: 3 }, MAKS_RINGKAS = 1400, MAKS_RINGKAS_UBAH = 2400;
+  // G. Aspek baku untuk pertanyaan luas tentang usaha/sektor: pasal pasti yang selalu ikut, supaya cakupan tidak bergantung
+  //    pada aspek yang dipilih AI. "pilih": pilih potongan yang memuat pola ini (pasal panjang yang terpecah).
+  const POLA_USAHA = /usaha|bisnis|perusahaan|sektor|industri|dagang|toko|pabrik|umkm|peternak|pertani|perkebun|perikan|kehutan|tambak|restoran|kontraktor|ternak|tani|kebun/i;
+  const POLA_PRIMER = /ternak|peternak|tani|pertanian|kebun|perkebunan|ikan|perikanan|tambak|hutan|kehutanan|sawit|padi|unggas|sapi|ayam|kambing|nelayan/i;
+  const ASPEK_BAKU = [
+    { nama: 'Kewajiban umum: tarif PPh badan dan orang pribadi (Pasal 17)', pasal: [['uu-7-2021', /Pasal 17 \(1\/2\)$/]] },
+    { nama: 'Kewajiban umum: PPh final persewaan tanah/bangunan (10%)', pasal: [['pp-34-2017', /^Pasal 4$/], ['pp-34-2017', /^Pasal 2$/]] },
+    { nama: 'Kewajiban umum: PPh final jasa konstruksi', pasal: [['pp-9-2022', /Pasal 3$/]] },
+    { nama: 'Kewajiban umum: PPh Pasal 23 atas jasa lain', pasal: [['pmk-141-2015', /^Pasal 1 \(1\/5\)$/]] },
+    { nama: 'Sektor primer: PPh Pasal 22 atas pembelian hasil pertanian/perkebunan/peternakan/perikanan (0,25%)', primer: true,
+      pasal: [['pmk-51-2025', /^Pasal 3/, /hasil kehutanan, perkebunan, pertanian, peternakan/]] },
+    { nama: 'Sektor primer: PPN barang kebutuhan pokok (daging, telur, susu, dll.)', primer: true, pasal: [['pp-49-2022', /^Pasal 7$/]] },
+    { nama: 'Sektor primer: Pajak Masukan atas penyerahan yang dibebaskan PPN', primer: true, pasal: [['pp-49-2022', /^Pasal 29$/]] },
+  ];
   const KUNCI_PERANGKAT = 'jejak-aturan-pajak:perangkat:v1';
   const KUNCI_RIWAYAT = 'jejak-aturan-pajak:tanya-riwayat:v1';
   const CONTOH = [
@@ -180,45 +194,64 @@
     return { id: r.id, sumber: `${cite(r)} tentang ${r.judul}`.slice(0, 150), label: String(label || '').slice(0, 110), status: statusTeks(r),
       teks: String(teks || '').replace(/[ \t]+/g, ' ').trim(), kunci: kunci || '', ...(aspek ? { aspek: String(aspek).slice(0, 70) } : {}) };
   }
-  function potRingkas(r, label, aspek) {
-    const t = teksRingkasAI(r);
+  function potRingkas(r, label, aspek, maks) {
+    const t = teksRingkasAI(r), m = maks || MAKS_RINGKAS;
     if (!t) return null;
-    const pot = buatPot(r, label || 'Ringkasan AI (bukan naskah pasal)', t.length > MAKS_RINGKAS ? t.slice(0, MAKS_RINGKAS).replace(/\s+\S*$/, '') + ' …' : t, '', aspek);
-    return pot;
+    return buatPot(r, label || 'Ringkasan AI (bukan naskah pasal)', t.length > m ? t.slice(0, m).replace(/\s+\S*$/, '') + ' …' : t, '', aspek);
   }
+  const pengubahDari = r => (r._diubahOleh || []).map(id => BYID[id]).filter(x => x && x.status !== 'dicabut').sort((a, b) => (+b.th || 0) - (+a.th || 0));
+  const lemah = t => String(t || '').toLowerCase();
   // Bila potongan berasal dari aturan berstatus "diubah": ambil bunyi baru pasal yang sama dari aturan pengubah terbaru
-  // (mis. PP 55/2022 Pasal 56 -> PP 20/2026 Pasal I › Pasal 56). Bila pasal itu tidak diubah, pakai ringkasan AI pengubahnya.
-  function potonganPengubah(p) {
+  // (mis. PP 55/2022 Pasal 57 -> PP 20/2026 Pasal I › Pasal 57). Bila pasal itu tidak diubah (F): ambil pasal pengubah yang
+  // paling cocok dengan istilah pertanyaan (mis. PP 20/2026 Pasal 57 untuk "peredaran bruto"), lalu ringkasan AI pengubah
+  // utuh (E, sampai 2.400 huruf).
+  function potonganPengubah(p, istilah) {
     const r = BYID[p.id];
-    if (!r || r.status !== 'diubah' || /^Ringkasan/.test(p.label)) return null;
-    const pengubah = (r._diubahOleh || []).map(id => BYID[id]).filter(x => x && x.status !== 'dicabut').sort((a, b) => (+b.th || 0) - (+a.th || 0));
-    const no = nomorPasal(p.label);
+    if (!r || r.status !== 'diubah' || /^Ringkasan/.test(p.label)) return [];
+    const pengubah = pengubahDari(r), no = nomorPasal(p.label), out = [];
     for (const y of pengubah) {
       const N = NASKAH[y.id];
       const g = no && N ? N.segs.find(s => /›/.test(s.l) && nomorPasal(s.l) === no) : null;
-      if (g) return buatPot(y, `${g.l} (mengubah ${cite(r)} Pasal ${no})`, jendela(g.t.replace(/[ \t]+/g, ' ').trim(), 0, MAKS_TEKS), p.kunci, p.aspek);
+      if (g) return [buatPot(y, `${g.l} (mengubah ${cite(r)} Pasal ${no})`, jendela(g.t.replace(/[ \t]+/g, ' ').trim(), 0, MAKS_TEKS), p.kunci, p.aspek)];
     }
     const y = pengubah[0];
-    return y ? potRingkas(y, `Ringkasan AI (mengubah ${cite(r)}; bukan naskah pasal)`, p.aspek) : null;
+    if (!y) return [];
+    const N = NASKAH[y.id];
+    if (N && istilah && istilah.length) {
+      const skor = g => istilah.reduce((t, k) => t + (lemah(g.t).includes(k) ? 1 : 0), 0);
+      const terbaik = N.segs.filter(g => /›/.test(g.l)).map(g => ({ g, n: skor(g) })).filter(x => x.n >= 2).sort((a, b) => b.n - a.n)[0];
+      if (terbaik) out.push(buatPot(y, `${terbaik.g.l} (mengubah ${cite(r)})`, jendela(terbaik.g.t.replace(/[ \t]+/g, ' ').trim(), 0, MAKS_TEKS), p.kunci, p.aspek));
+    }
+    const rk = potRingkas(y, `Ringkasan AI (mengubah ${cite(r)}; bukan naskah pasal)`, p.aspek, MAKS_RINGKAS_UBAH);
+    if (rk) out.push(rk);
+    return out;
   }
   // Tambahkan potongan pengubah (B) tepat sesudah potongan asalnya, lalu ringkasan AI aturan inti (C), dalam batas jumlah/huruf.
-  function lengkapiPotongan(potongan, batas, intiIds) {
-    const hasil = [...potongan], ada = new Set(hasil.map(p => p.id + '|' + p.label));
+  function lengkapiPotongan(potongan, batas, intiIds, istilah) {
+    // E. ringkasan dari aturan berstatus "diubah" bisa usang (mis. jangka waktu PPh final lama): buang bila aturan pengubahnya ada
+    let hasil = potongan.filter(p => !(/^Ringkasan/.test(p.label) && (BYID[p.id] || {}).status === 'diubah' && pengubahDari(BYID[p.id]).length));
+    const ada = new Set(hasil.map(p => p.id + '|' + p.label));
     let total = hasil.reduce((t, p) => t + p.teks.length, 0), nUbah = 0;
     for (const p of [...hasil]) {
       if (nUbah >= batas.ubah || hasil.length >= batas.maks) break;
-      const x = potonganPengubah(p);
-      if (!x || ada.has(x.id + '|' + x.label) || hasil.some(h => h.id === x.id && /^Ringkasan/.test(h.label) && /^Ringkasan/.test(x.label))) continue;
-      if (total + x.teks.length > batas.total) continue;
-      hasil.splice(hasil.indexOf(p) + 1, 0, x); ada.add(x.id + '|' + x.label); total += x.teks.length; nUbah++;
+      let posisi = hasil.indexOf(p) + 1;
+      for (const x of potonganPengubah(p, istilah)) {
+        if (nUbah >= batas.ubah || hasil.length >= batas.maks) break;
+        if (ada.has(x.id + '|' + x.label) || hasil.some(h => h.id === x.id && /^Ringkasan/.test(h.label) && /^Ringkasan/.test(x.label))) continue;
+        if (hasil.some(h => h.id === x.id && h.label.split(' (')[0] === x.label.split(' (')[0])) continue;   // pasal yang sama sudah ada
+        if (total + x.teks.length > batas.total) continue;
+        hasil.splice(posisi++, 0, x); ada.add(x.id + '|' + x.label); total += x.teks.length; nUbah++;
+      }
     }
-    for (const id of intiIds) {
+    for (const id0 of intiIds) {
       if (hasil.length >= batas.maks) break;
-      const r = BYID[id];
+      let r = BYID[id0];
+      if (r && r.status === 'diubah' && pengubahDari(r).length) r = pengubahDari(r)[0];   // ringkasan versi terbaru
+      const id = r && r.id;
       if (!r || r.status === 'dicabut' || hasil.some(h => h.id === id && /^Ringkasan/.test(h.label))) continue;
-      const x = potRingkas(r, 'Ringkasan AI (bukan naskah pasal)', (hasil.find(h => h.id === id) || {}).aspek);
+      const x = potRingkas(r, 'Ringkasan AI (bukan naskah pasal)', (hasil.find(h => h.id === id || h.id === id0) || {}).aspek);
       if (!x || total + x.teks.length > batas.total) continue;
-      const akhir = hasil.map(h => h.id).lastIndexOf(id);   // letakkan di samping potongan aturan yang sama
+      const akhir = Math.max(hasil.map(h => h.id).lastIndexOf(id), hasil.map(h => h.id).lastIndexOf(id0));   // di samping aturan yang sama
       hasil.splice(akhir >= 0 ? akhir + 1 : hasil.length, 0, x); total += x.teks.length;
     }
     return hasil;
@@ -245,8 +278,24 @@
       if (dicabut(p) || /^Ringkasan/.test(p.label)) continue;
       ada.add(p.id + '|' + p.label); hasil.push({ ...p, aspek: nama0 }); total += p.teks.length;
     }
-    // 2) per aspek: kumpulkan calon tiap aspek, lalu isi bergiliran (1 per aspek per putaran, maks. 3 per aspek)
-    //    sampai 12 potongan, sehingga sisa 2 tempat untuk pasal pengubah / ringkasan AI
+    // 2) aspek baku (G) untuk pertanyaan tentang usaha/sektor: pasal pasti (tarif badan, sewa 10%, konstruksi, PPh 23,
+    //    dan untuk sektor primer: PPh 22 0,25%, PPN bahan pokok, pajak masukan)
+    const baku = POLA_USAHA.test(q) ? ASPEK_BAKU.filter(b => !b.primer || POLA_PRIMER.test(q)) : [];
+    for (const b of baku) {
+      for (const [id, pola, isi] of b.pasal) {
+        const r = BYID[id], N = NASKAH[id];
+        if (!r || !N || r.status === 'dicabut') continue;
+        const g = N.segs.find(x => pola.test(x.l) && (!isi || isi.test(x.t.replace(/\s+/g, ' '))));
+        if (!g) continue;
+        const t = g.t.replace(/[ \t]+/g, ' ').trim(), m = isi ? t.replace(/\s+/g, ' ').search(isi) : 0;
+        const p = buatPot(r, g.l, jendela(t.replace(/\s+/g, ' '), Math.max(0, m), MAKS_TEKS), '', b.nama.slice(0, 70));
+        const key = p.id + '|' + p.label;
+        if (ada.has(key) || total + p.teks.length > LUAS.total - 6000) continue;
+        ada.add(key); hasil.push(p); total += p.teks.length;
+      }
+    }
+    // 3) per aspek dari AI: kumpulkan calon tiap aspek, lalu isi bergiliran (1 per aspek per putaran, maks. 3 per aspek)
+    //    sampai 16 potongan, sehingga sisa 2 tempat untuk pasal pengubah / ringkasan AI
     const calon = aspek.map(a => cariPotongan(a.nama, { kata_kunci: a.kata_kunci || [], aturan: a.aturan || [] }, { tanpaTopik: true }).potongan
       .filter(p => !dicabut(p)).map(p => ({ ...p, aspek: a.nama.slice(0, 70) })));
     const dipakai = aspek.map(() => 0);
@@ -261,13 +310,15 @@
       }
     }
     // urutkan menurut aspek (jangkar dulu), urutan di dalam aspek tetap
-    const urut = [nama0, ...aspek.map(a => a.nama.slice(0, 70))];
+    const urut = [nama0, ...aspek.map(a => a.nama.slice(0, 70)), ...baku.map(b => b.nama.slice(0, 70))];
     hasil.sort((x, y) => urut.indexOf(x.aspek) - urut.indexOf(y.aspek));
     aspek.forEach(a => {
       const v = aturanTerverifikasi(a.aturan).find(id => BYID[id].status !== 'dicabut' && hasil.some(h => h.id === id));
       if (v && !inti.includes(v)) inti.push(v);
     });
-    return lengkapiPotongan(hasil, LUAS, inti);
+    const istilah = [...new Set([...istilahDari(q).kata, ...aspek.flatMap(a => (a.kata_kunci || []).flatMap(k => lemah(k).split(/\s+/)))])]
+      .filter(k => k.length >= 4);
+    return lengkapiPotongan(hasil, LUAS, inti, istilah);
   }
 
   function cariPotongan(q, ekstra, opsi) {
@@ -656,7 +707,8 @@
     } else {
       potongan = cariPotongan(q, ekstra).potongan;
       // ringkasan AI untuk aturan teratas hanya pada pertanyaan kasus (sudah lewat tahap kata kunci)
-      potongan = lengkapiPotongan(potongan, BIASA, ekstra && potongan.length ? [potongan[0].id] : []);
+      potongan = lengkapiPotongan(potongan, BIASA, ekstra && potongan.length ? [potongan[0].id] : [],
+        [...istilahDari(q).kata, ...((ekstra && ekstra.kata_kunci) || []).flatMap(k => lemah(k).split(/\s+/))].filter(k => k.length >= 4));
     }
     if (!potongan.length && !ekstra) {
       tampilHasil(q, '', [], 'Tidak ditemukan pasal yang cocok dengan pertanyaan ini di database, jadi pertanyaan tidak dikirim ke AI dan jatah tidak terpakai. Coba kata kunci yang lebih spesifik, misalnya istilah atau nomor aturannya.');
