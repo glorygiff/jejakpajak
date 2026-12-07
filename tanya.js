@@ -17,6 +17,9 @@
 
   /* ---------- Batas (harus sama atau lebih kecil dari batas di Worker) ---------- */
   const AMBANG = 0.5, MAKS_TANYA = 500, MAKS_POTONGAN = 6, MAKS_PER_ATURAN = 2, MAKS_TEKS = 2400, MAKS_TOTAL = 15000;
+  // Tambahan sesudah pencarian: bunyi pasal dari aturan pengubah dan ringkasan AI aturan inti.
+  // Biasa: maks. 8 potongan / 20.000 huruf. Mode luas (pertanyaan "aspek apa saja"): maks. 14 potongan / 34.000 huruf.
+  const BIASA = { maks: 8, total: 19500, ubah: 2 }, LUAS = { maks: 14, total: 34000, ubah: 3, perAspek: 2 }, MAKS_RINGKAS = 1400;
   const KUNCI_PERANGKAT = 'jejak-aturan-pajak:perangkat:v1';
   const KUNCI_RIWAYAT = 'jejak-aturan-pajak:tanya-riwayat:v1';
   const CONTOH = [
@@ -148,6 +151,11 @@
   function teksRingkas(r) {
     return [r.ringkasan, ...(r.poin || []), ...(r.isi_pokok || []), (RINGKASAN[r.id] && RINGKASAN[r.id].teks) || ''].filter(Boolean).join('\n').trim();
   }
+  // ringkasan AI terbitan (dibuat pengelola data) untuk potongan tambahan "Ringkasan AI"
+  function teksRingkasAI(r) {
+    const ai = (typeof RINGKASAN !== 'undefined' && RINGKASAN[r.id]) || (typeof RING_DATA !== 'undefined' && RING_DATA[r.id]);
+    return String((ai && ai.teks) || '').replace(/\*\*/g, '').trim() || teksRingkas(r);
+  }
   function statusTeks(r) {
     let s = STATUS[r.status] || r.status || '';
     const oleh = (ids) => ids.map(id => BYID[id] ? cite(BYID[id]) : id).join(', ');
@@ -163,7 +171,88 @@
     return (s > 0 ? '… ' : '') + teks.slice(s, e).trim() + (e < teks.length ? ' …' : '');
   }
 
-  function cariPotongan(q, ekstra) {
+  /* ---------- Potongan tambahan: pasal pengubah (B), ringkasan AI (C), mode luas per aspek (A) ---------- */
+  function nomorPasal(label) {
+    const m = [...String(label || '').matchAll(/Pasal\s+(\d+[A-Z]?)/g)];
+    return m.length ? m[m.length - 1][1] : '';
+  }
+  function buatPot(r, label, teks, kunci, aspek) {
+    return { id: r.id, sumber: `${cite(r)} tentang ${r.judul}`.slice(0, 150), label: String(label || '').slice(0, 110), status: statusTeks(r),
+      teks: String(teks || '').replace(/[ \t]+/g, ' ').trim(), kunci: kunci || '', ...(aspek ? { aspek: String(aspek).slice(0, 70) } : {}) };
+  }
+  function potRingkas(r, label, aspek) {
+    const t = teksRingkasAI(r);
+    if (!t) return null;
+    const pot = buatPot(r, label || 'Ringkasan AI (bukan naskah pasal)', t.length > MAKS_RINGKAS ? t.slice(0, MAKS_RINGKAS).replace(/\s+\S*$/, '') + ' …' : t, '', aspek);
+    return pot;
+  }
+  // Bila potongan berasal dari aturan berstatus "diubah": ambil bunyi baru pasal yang sama dari aturan pengubah terbaru
+  // (mis. PP 55/2022 Pasal 56 -> PP 20/2026 Pasal I › Pasal 56). Bila pasal itu tidak diubah, pakai ringkasan AI pengubahnya.
+  function potonganPengubah(p) {
+    const r = BYID[p.id];
+    if (!r || r.status !== 'diubah' || /^Ringkasan/.test(p.label)) return null;
+    const pengubah = (r._diubahOleh || []).map(id => BYID[id]).filter(x => x && x.status !== 'dicabut').sort((a, b) => (+b.th || 0) - (+a.th || 0));
+    const no = nomorPasal(p.label);
+    for (const y of pengubah) {
+      const N = NASKAH[y.id];
+      const g = no && N ? N.segs.find(s => /›/.test(s.l) && nomorPasal(s.l) === no) : null;
+      if (g) return buatPot(y, `${g.l} (mengubah ${cite(r)} Pasal ${no})`, jendela(g.t.replace(/[ \t]+/g, ' ').trim(), 0, MAKS_TEKS), p.kunci, p.aspek);
+    }
+    const y = pengubah[0];
+    return y ? potRingkas(y, `Ringkasan AI (mengubah ${cite(r)}; bukan naskah pasal)`, p.aspek) : null;
+  }
+  // Tambahkan potongan pengubah (B) tepat sesudah potongan asalnya, lalu ringkasan AI aturan inti (C), dalam batas jumlah/huruf.
+  function lengkapiPotongan(potongan, batas, intiIds) {
+    const hasil = [...potongan], ada = new Set(hasil.map(p => p.id + '|' + p.label));
+    let total = hasil.reduce((t, p) => t + p.teks.length, 0), nUbah = 0;
+    for (const p of [...hasil]) {
+      if (nUbah >= batas.ubah || hasil.length >= batas.maks) break;
+      const x = potonganPengubah(p);
+      if (!x || ada.has(x.id + '|' + x.label) || hasil.some(h => h.id === x.id && /^Ringkasan/.test(h.label) && /^Ringkasan/.test(x.label))) continue;
+      if (total + x.teks.length > batas.total) continue;
+      hasil.splice(hasil.indexOf(p) + 1, 0, x); ada.add(x.id + '|' + x.label); total += x.teks.length; nUbah++;
+    }
+    for (const id of intiIds) {
+      if (hasil.length >= batas.maks) break;
+      const r = BYID[id];
+      if (!r || r.status === 'dicabut' || hasil.some(h => h.id === id && /^Ringkasan/.test(h.label))) continue;
+      const x = potRingkas(r, 'Ringkasan AI (bukan naskah pasal)', (hasil.find(h => h.id === id) || {}).aspek);
+      if (!x || total + x.teks.length > batas.total) continue;
+      const akhir = hasil.map(h => h.id).lastIndexOf(id);   // letakkan di samping potongan aturan yang sama
+      hasil.splice(akhir >= 0 ? akhir + 1 : hasil.length, 0, x); total += x.teks.length;
+    }
+    return hasil;
+  }
+  // aturan yang disebut AI dan ada di database (urutan sesuai saran)
+  function aturanTerverifikasi(daftar) {
+    const out = [];
+    (daftar || []).forEach(a => {
+      const t = String(a), ids = rujukanDalam(t);
+      (ids.size ? [...ids] : [resolveRef(t) || cariKutipan(t)]).forEach(id => { if (id && BYID[id] && !out.includes(id)) out.push(id); });
+    });
+    return out;
+  }
+  // Mode luas: cari per aspek (kata kunci dan aturan per aspek), maks. 2 potongan per aspek, lalu B dan C.
+  function kumpulkanLuas(ekstra) {
+    const aspek = ekstra.aspek.slice(0, 6), hasil = [], ada = new Set(), inti = [];
+    let total = 0;
+    const jatah = Math.max(LUAS.perAspek, Math.min(3, Math.floor(10 / aspek.length)));
+    for (const a of aspek) {
+      const r = cariPotongan(a.nama, { kata_kunci: a.kata_kunci || [], aturan: a.aturan || [] }, { tanpaTopik: true });
+      let n = 0;
+      for (const p of r.potongan) {
+        if (n >= jatah) break;
+        const k = p.id + '|' + p.label;
+        if (ada.has(k) || total + p.teks.length > LUAS.total - 6000) continue;
+        ada.add(k); hasil.push({ ...p, aspek: a.nama.slice(0, 70) }); total += p.teks.length; n++;
+      }
+      const v = aturanTerverifikasi(a.aturan).find(id => BYID[id].status !== 'dicabut' && hasil.some(h => h.id === id));
+      if (v && !inti.includes(v)) inti.push(v);
+    }
+    return lengkapiPotongan(hasil, LUAS, inti);
+  }
+
+  function cariPotongan(q, ekstra, opsi) {
     let { kata, frasa } = istilahDari(q);
     const kataPengguna = new Set(kata);
     const rujuk = rujukanDalam(q);
@@ -208,7 +297,8 @@
     // Aturan pajak yang memuatnya dijamin ikut dibaca, supaya tidak tergeser aturan umum yang disarankan AI.
     // Kelangkaan dihitung dari kemunculan kata itu sendiri (tanpa variasi imbuhan), supaya "peternakan" tidak dianggap umum.
     // Hanya untuk pertanyaan kasus (yang lewat tahap kata kunci AI): pertanyaan singkat sudah tertangani penilaian biasa.
-    const topik = !ekstra ? [] : aktif.filter(g => kataPengguna.has(g.w) && !JANGKAR.has(g.w) && !/\s/.test(g.w)).map(g => {
+    // Mode luas tidak memakai istilah topik: tiap aspek dicari dengan kata kunci dan aturannya sendiri.
+    const topik = !ekstra || (opsi && opsi.tanpaTopik) ? [] : aktif.filter(g => kataPengguna.has(g.w) && !JANGKAR.has(g.w) && !/\s/.test(g.w)).map(g => {
       const akar = akarKata(g.w).filter(a => a.length >= 5), cari = [g.w, ...akar];
       const reT = cari.map(altRegex);
       let dfT = 0;
@@ -540,7 +630,16 @@
       }
     }
 
-    const { potongan } = cariPotongan(q, ekstra);
+    const luas = !!(ekstra && Array.isArray(ekstra.aspek) && ekstra.aspek.length >= 2);
+    let potongan;
+    if (luas) {
+      potongan = kumpulkanLuas(ekstra);
+      if (!potongan.length) potongan = cariPotongan(q, ekstra).potongan;
+    } else {
+      potongan = cariPotongan(q, ekstra).potongan;
+      // ringkasan AI untuk aturan teratas hanya pada pertanyaan kasus (sudah lewat tahap kata kunci)
+      potongan = lengkapiPotongan(potongan, BIASA, ekstra && potongan.length ? [potongan[0].id] : []);
+    }
     if (!potongan.length && !ekstra) {
       tampilHasil(q, '', [], 'Tidak ditemukan pasal yang cocok dengan pertanyaan ini di database, jadi pertanyaan tidak dikirim ke AI dan jatah tidak terpakai. Coba kata kunci yang lebih spesifik, misalnya istilah atau nomor aturannya.');
       return;
@@ -549,13 +648,21 @@
     const ctl = new AbortController(); ST.jalan = ctl;
     el.kirim.disabled = true;
     let teks = '', terakhir = 0;
-    tampilHasil(q, '', potongan, '', `Membaca ${potongan.length} potongan pasal…`);
+    tampilHasil(q, '', potongan, '', luas ? `Membaca ${potongan.length} potongan dari ${ekstra.aspek.length} aspek…` : `Membaca ${potongan.length} potongan pasal…`);
     try {
-      const res = await fetch(ALAMAT + '/tanya', {
+      const kirimTanya = (pot, modeLuas) => fetch(ALAMAT + '/tanya', {
         method: 'POST', signal: ctl.signal, cache: 'no-store',
         headers: { 'Content-Type': 'application/json', 'X-Perangkat': PERANGKAT },
-        body: JSON.stringify({ pertanyaan: q, potongan: potongan.map(({ sumber, label, status, teks }) => ({ sumber, label, status, teks })), tiket: ekstra ? ekstra.tiket : undefined }),
+        body: JSON.stringify({ pertanyaan: q, potongan: pot.map(({ sumber, label, status, teks, aspek }) => ({ sumber, label, status, teks, ...(modeLuas && aspek ? { aspek } : {}) })),
+          tiket: ekstra ? ekstra.tiket : undefined, ...(modeLuas ? { luas: true } : {}) }),
       });
+      let res = await kirimTanya(potongan, luas);
+      // layanan versi lama hanya menerima 6 potongan: kirim ulang 6 potongan pertama (tiket belum terpakai)
+      if (res.status === 400 && potongan.length > 6) {
+        potongan = potongan.filter(p => !/^Ringkasan AI/.test(p.label)).slice(0, 6);
+        tampilHasil(q, '', potongan, '', `Membaca ${potongan.length} potongan pasal…`);
+        res = await kirimTanya(potongan, false);
+      }
       if (!res.ok || !res.body) {
         let d = {}; try { d = await res.json(); } catch (e) {}
         if (d.sisaPerangkat != null) ST.sisa = d.sisaPerangkat;
