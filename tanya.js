@@ -563,10 +563,14 @@
     // Catatan status digabung per aturan (satu aturan bisa muncul di dua potongan) dan hanya tampil bila ada jawaban.
     const perAturan = new Map();
     pot.forEach((p, i) => { const r = BYID[p.id]; if (r && (r.status === 'dicabut' || r.status === 'diubah')) { if (!perAturan.has(r.id)) perAturan.set(r.id, { r, no: [] }); perAturan.get(r.id).no.push(i + 1); } });
-    const oleh = ids => (ids || []).map(id => BYID[id] ? cite(BYID[id]) : id).join(', ');
-    const sebut = (x, kata, ids) => `${x.no.map(n => `[${n}]`).join('')} ${esc(cite(x.r))}${ids && ids.length ? ` (${kata} oleh ${esc(oleh(ids))})` : ''}`;
+    // cukup sebut pengubah/pencabut TERBARU (UU KUP misalnya sudah belasan kali diubah)
+    const terbaru = ids => (ids || []).map(id => BYID[id]).filter(Boolean).sort((a, b) => (+b.th || 0) - (+a.th || 0));
+    const oleh = (kata, ids) => { const rs = terbaru(ids); return !rs.length ? '' : rs.length > 1 ? `${kata} beberapa kali, terakhir oleh ${cite(rs[0])}` : `${kata} oleh ${cite(rs[0])}`; };
+    const sebut = (x, kata, ids) => `${x.no.map(n => `[${n}]`).join('')} ${esc(cite(x.r))}${oleh(kata, ids) ? ` (${esc(oleh(kata, ids))})` : ''}`;
+    // aturan yang diubah tetapi bunyi barunya (aturan pengubah terbaru) sudah ikut dibaca AI: tidak perlu peringatan
+    const sudahBaru = x => { const y = terbaru(x.r._diubahOleh)[0]; return y && pot.some(p => p.id === y.id); };
     const cabut = [...perAturan.values()].filter(x => x.r.status === 'dicabut').map(x => sebut(x, 'dicabut', x.r._dicabutOleh));
-    const ubah = [...perAturan.values()].filter(x => x.r.status === 'diubah').map(x => sebut(x, 'diubah', x.r._diubahOleh));
+    const ubah = [...perAturan.values()].filter(x => x.r.status === 'diubah' && !sudahBaru(x)).map(x => sebut(x, 'diubah', x.r._diubahOleh));
     const catatan = !adaJawaban ? '' : (cabut.length ? `<div class="tq-awas">${cabut.length === 1
         ? `Dasar ${cabut[0]} sudah dicabut, jadi tidak bisa dipakai sebagai dasar saat ini. Buka aturan penggantinya.`
         : `Beberapa dasar sudah dicabut, jadi tidak bisa dipakai sebagai dasar saat ini: ${cabut.join('; ')}. Buka aturan penggantinya.`}</div>` : '')
@@ -578,7 +582,7 @@
       <div class="tq-sumber">${pot.map((p, i) => { const r = BYID[p.id]; return `<button type="button" class="tq-src" data-tq-buka="${i}">
         <span class="tq-n">[${i + 1}]</span><span><span class="cite">${esc(r ? cite(r) : p.sumber)}</span> <span class="tq-l">· ${esc(p.label)}</span>
         ${r ? `<span class="pill ${esc(r.status)}" style="margin-left:6px">${esc(STATUS[r.status] || r.status)}</span>` : ''}<br><span class="tq-l">${esc(r ? r.judul : '')}</span></span></button>`; }).join('')}</div></div>
-      ${adaJawaban ? '<p class="chain" style="margin:0">Jawaban disusun AI dari potongan di atas dan bisa keliru. Sebelum digunakan, cocokkan dengan naskah.</p>' : ''}`;
+      ${adaJawaban ? '<p class="chain" style="margin:0">Jawaban disusun AI dari aturan di atas dan bisa keliru. Sebelum digunakan, cocokkan dengan naskah.</p>' : ''}`;
   }
   function htmlJawaban(teks, pot) {
     return mdLite(teks).replace(/\[(\d{1,2})\]/g, (m, n) => (+n >= 1 && +n <= pot.length) ? `<button type="button" class="tq-ref" data-tq-buka="${+n - 1}" aria-label="Buka sumber ${n}">${n}</button>` : m);
@@ -718,7 +722,7 @@
     const ctl = new AbortController(); ST.jalan = ctl;
     el.kirim.disabled = true;
     let teks = '', terakhir = 0;
-    tampilHasil(q, '', potongan, '', luas ? `Membaca ${potongan.length} potongan dari ${ekstra.aspek.length} aspek…` : `Membaca ${potongan.length} potongan pasal…`);
+    tampilHasil(q, '', potongan, '', luas ? `Membaca ${potongan.length} pasal dari ${ekstra.aspek.length} aspek…` : `Membaca ${potongan.length} pasal aturan…`);
     try {
       const kirimTanya = (pot, modeLuas) => fetch(ALAMAT + '/tanya', {
         method: 'POST', signal: ctl.signal, cache: 'no-store',
@@ -730,7 +734,7 @@
       // layanan versi lama hanya menerima 6 potongan: kirim ulang 6 potongan pertama (tiket belum terpakai)
       if (res.status === 400 && potongan.length > 6) {
         potongan = potongan.filter(p => !/^Ringkasan AI/.test(p.label)).slice(0, 6);
-        tampilHasil(q, '', potongan, '', `Membaca ${potongan.length} potongan pasal…`);
+        tampilHasil(q, '', potongan, '', `Membaca ${potongan.length} pasal aturan…`);
         res = await kirimTanya(potongan, false);
       }
       if (!res.ok || !res.body) {
