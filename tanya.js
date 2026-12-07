@@ -19,18 +19,22 @@
   const AMBANG = 0.5, MAKS_TANYA = 500, MAKS_POTONGAN = 6, MAKS_PER_ATURAN = 2, MAKS_TEKS = 2400, MAKS_TOTAL = 15000;
   // Tambahan sesudah pencarian: bunyi pasal dari aturan pengubah dan ringkasan AI aturan inti.
   // Biasa: maks. 8 potongan / 20.000 huruf. Mode luas (pertanyaan "aspek apa saja"): maks. 14 potongan / 34.000 huruf.
-  const BIASA = { maks: 8, total: 19500, ubah: 2 }, LUAS = { maks: 18, isi: 16, total: 42000, ubah: 2, jangkar: 3 }, MAKS_RINGKAS = 1400, MAKS_RINGKAS_UBAH = 2400;
+  const BIASA = { maks: 8, total: 19500, ubah: 2 }, LUAS = { maks: 20, isi: 18, total: 44000, ubah: 2, jangkar: 3 }, MAKS_RINGKAS = 1400, MAKS_RINGKAS_UBAH = 2400;
   // G. Aspek baku untuk pertanyaan luas tentang usaha/sektor: pasal pasti yang selalu ikut, supaya cakupan tidak bergantung
   //    pada aspek yang dipilih AI. "pilih": pilih potongan yang memuat pola ini (pasal panjang yang terpecah).
   const POLA_USAHA = /usaha|bisnis|perusahaan|sektor|industri|dagang|toko|pabrik|umkm|peternak|pertani|perkebun|perikan|kehutan|tambak|restoran|kontraktor|ternak|tani|kebun/i;
   const POLA_PRIMER = /ternak|peternak|tani|pertanian|kebun|perkebunan|ikan|perikanan|tambak|hutan|kehutanan|sawit|padi|unggas|sapi|ayam|kambing|nelayan/i;
   const ASPEK_BAKU = [
     { nama: 'Kewajiban umum: tarif PPh badan dan orang pribadi (Pasal 17)', pasal: [['uu-7-2021', /Pasal 17 \(1\/2\)$/]] },
+    { nama: 'Kewajiban umum: pengurangan tarif 50% untuk badan beromzet sampai Rp50 miliar (UU PPh Pasal 31E)', pasal: [['uu-36-2008', /› Pasal 31E$/]] },
     { nama: 'Kewajiban umum: PPh final omzet (peredaran bruto) tertentu 0,5% dan siapa yang boleh memakainya',
       pasal: [['pp-20-2026', /› Pasal 56$/], ['pp-20-2026', /› Pasal 57$/]] },
     { nama: 'Kewajiban umum: PPh final persewaan tanah/bangunan (10%)', pasal: [['pp-34-2017', /^Pasal 4$/]] },
     { nama: 'Kewajiban umum: PPh final jasa konstruksi', pasal: [['pp-9-2022', /Pasal 3$/]] },
     { nama: 'Kewajiban umum: PPh Pasal 23 atas jasa lain', pasal: [['pmk-141-2015', /^Pasal 1 \(1\/5\)$/]] },
+    { nama: 'Kewajiban umum: pembukuan atau pencatatan (UU KUP Pasal 28)', pasal: [['uu-28-2007', /› Pasal 28$/]] },
+    { nama: 'Khusus peternakan: kriteria ternak yang PPN-nya dibebaskan', syarat: /ternak/i,
+      pasal: [['pmk-142-2017', /› Pasal 5$/], ['pmk-267-2015', /^Pasal 5$/]] },
     { nama: 'Sektor primer: PPh Pasal 22 atas pembelian hasil pertanian/perkebunan/peternakan/perikanan (0,25%)', primer: true,
       pasal: [['pmk-51-2025', /^Pasal 3/, /hasil kehutanan, perkebunan, pertanian, peternakan/]] },
     { nama: 'Sektor primer: PPN dibebaskan atas barang hasil/sarana sektor ini (PP 49/2022 Pasal 6)', primer: true, pasal: [['pp-49-2022', /^Pasal 6/, 'sektor']] },
@@ -229,7 +233,8 @@
     const y = pengubah[0];
     if (!y) return [];
     const N = NASKAH[y.id];
-    if (N && istilah && istilah.length) {
+    // hanya untuk aturan pengubah yang ringkas (bukan undang-undang omnibus seperti UU HPP yang mengubah banyak UU sekaligus)
+    if (N && N.segs.length <= 40 && istilah && istilah.length) {
       const skor = g => istilah.reduce((t, k) => t + (lemah(g.t).includes(k) ? 1 : 0), 0);
       const terbaik = N.segs.filter(g => /›/.test(g.l)).map(g => ({ g, n: skor(g) })).filter(x => x.n >= 2).sort((a, b) => b.n - a.n)[0];
       if (terbaik) out.push(buatPot(y, `${terbaik.g.l} (mengubah ${cite(r)})`, jendela(terbaik.g.t.replace(/[ \t]+/g, ' ').trim(), 0, MAKS_TEKS), p.kunci, p.aspek));
@@ -246,6 +251,7 @@
     let total = hasil.reduce((t, p) => t + p.teks.length, 0), nUbah = 0;
     for (const p of [...hasil]) {
       if (nUbah >= batas.ubah || hasil.length >= batas.maks) break;
+      if (p.baku) continue;   // pasal aspek baku sudah dipilih tepat (versi yang berlaku)
       let posisi = hasil.indexOf(p) + 1;
       for (const x of potonganPengubah(p, istilah)) {
         if (nUbah >= batas.ubah || hasil.length >= batas.maks) break;
@@ -293,7 +299,7 @@
     }
     // 2) aspek baku (G) untuk pertanyaan tentang usaha/sektor: pasal pasti (tarif badan, sewa 10%, konstruksi, PPh 23,
     //    dan untuk sektor primer: PPh 22 0,25%, PPN bahan pokok, pajak masukan)
-    const baku = POLA_USAHA.test(q) ? ASPEK_BAKU.filter(b => !b.primer || POLA_PRIMER.test(q)) : [];
+    const baku = POLA_USAHA.test(q) ? ASPEK_BAKU.filter(b => (!b.primer || POLA_PRIMER.test(q)) && (!b.syarat || b.syarat.test(q))) : [];
     for (const b of baku) {
       for (const [id, pola, isi] of b.pasal) {
         const r = BYID[id], N = NASKAH[id];
@@ -303,7 +309,7 @@
         const g = N.segs.find(x => pola.test(x.l) && !ada.has(id + '|' + x.l) && (!pilih || pilih.test(x.t.replace(/\s+/g, ' '))));
         if (!g) continue;
         const t = g.t.replace(/[ \t]+/g, ' ').trim(), m = pilih ? Math.max(0, t.replace(/\s+/g, ' ').search(pilih) - 300) : 0;
-        const p = buatPot(r, g.l, jendela(t.replace(/\s+/g, ' '), Math.max(0, m), MAKS_TEKS), '', b.nama.slice(0, 70));
+        const p = { ...buatPot(r, g.l, jendela(t.replace(/\s+/g, ' '), Math.max(0, m), MAKS_TEKS), '', b.nama.slice(0, 70)), baku: true };
         const key = p.id + '|' + p.label;
         if (ada.has(key) || total + p.teks.length > LUAS.total - 6000) continue;
         ada.add(key); hasil.push(p); total += p.teks.length;
