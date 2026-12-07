@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-nm2yqCOCXkpqKv7LoXVnY20UZr07w6cr2pW3OS83pSQ=' 'sha256-fWwNkIvL2no5dr3MFhoFFBXZRVMp0NQLq8VupVlxs+E=' 'sha256-sx4/3vOzcez/HdjDwi0vuPOn3VKRAg2PtNyIlTJnH38=' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-src 'none'; connect-src 'self' https://raw.githubusercontent.com/glorygiff/jejak-pajak-data/main/ https://cloudflareinsights.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-nm2yqCOCXkpqKv7LoXVnY20UZr07w6cr2pW3OS83pSQ=' 'sha256-JbG5hb5ikh+Ra11w1K8Kne1rNS6B+r6PzxN/IFFIEPI=' 'sha256-sx4/3vOzcez/HdjDwi0vuPOn3VKRAg2PtNyIlTJnH38=' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-src 'none'; connect-src 'self' https://raw.githubusercontent.com/glorygiff/jejak-pajak-data/main/ https://cloudflareinsights.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Jejak Pajak</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -1422,12 +1422,14 @@ function buatPdfRingkasan(L, r, ai, opsi){
 /* Jawaban Tanya AI: pertanyaan, jawaban, peringatan dasar yang dicabut/diubah, dan daftar dasar yang dibaca AI. */
 function buatPdfJawaban(L, d, opsi){
   const pot = d.potongan || [];
-  const oleh = ids => (ids || []).map(id => BYID[id] ? cite(BYID[id]) : id).join(', ');
+  const terbaru = ids => (ids || []).map(id => BYID[id]).filter(Boolean).sort((a, b) => (+b.th || 0) - (+a.th || 0));
+  const oleh = (kata, ids) => { const rs = terbaru(ids); return !rs.length ? '' : rs.length > 1 ? `${kata} beberapa kali, terakhir oleh ${cite(rs[0])}` : `${kata} oleh ${cite(rs[0])}`; };
   const per = new Map();
   pot.forEach((p, i) => { const r = BYID[p.id]; if(r && (r.status === 'dicabut' || r.status === 'diubah')){ if(!per.has(r.id)) per.set(r.id, {r, no:[]}); per.get(r.id).no.push(i + 1); } });
-  const sebut = (x, kata, ids) => `${x.no.map(n => `[${n}]`).join('')} ${cite(x.r)}${ids && ids.length ? ` (${kata} oleh ${oleh(ids)})` : ''}`;
+  const sebut = (x, kata, ids) => `${x.no.map(n => `[${n}]`).join('')} ${cite(x.r)}${oleh(kata, ids) ? ` (${oleh(kata, ids)})` : ''}`;
+  const sudahBaru = x => { const y = terbaru(x.r._diubahOleh)[0]; return y && pot.some(p => p.id === y.id); };
   const cabut = [...per.values()].filter(x => x.r.status === 'dicabut').map(x => sebut(x, 'dicabut', x.r._dicabutOleh));
-  const ubah = [...per.values()].filter(x => x.r.status === 'diubah').map(x => sebut(x, 'diubah', x.r._diubahOleh));
+  const ubah = [...per.values()].filter(x => x.r.status === 'diubah' && !sudahBaru(x)).map(x => sebut(x, 'diubah', x.r._diubahOleh));
   const lampiran = [];
   if(cabut.length) lampiran.push({peringatan:'merah', teks: cabut.length === 1
     ? `Dasar ${cabut[0]} sudah dicabut, jadi tidak bisa dipakai sebagai dasar saat ini. Buka aturan penggantinya.`
@@ -1444,7 +1446,7 @@ function buatPdfJawaban(L, d, opsi){
     kanan:'Tanya AI', label:'PERTANYAAN', judul:d.q, ukuranJudul:14,
     th: waktu && !isNaN(waktu) ? `Ditanyakan ${waktu.toLocaleDateString('id-ID', {day:'numeric', month:'long', year:'numeric'})}` : '',
     bagian:'JAWABAN', md:d.jawaban, lampiran,
-    kredit:'Jawaban dibuat oleh AI dari potongan pasal di atas dan bisa keliru. Sebelum digunakan, cocokkan dengan naskah.',
+    kredit:'Jawaban dibuat oleh AI dari aturan di atas dan bisa keliru. Sebelum digunakan, cocokkan dengan naskah.',
     kaki:'Bukan aplikasi resmi DJP dan Kementerian Keuangan. Jawaban AI adalah alat bantu; sebelum digunakan, cocokkan dengan naskah resmi.',
     judulDok:'Tanya AI: ' + String(d.q || '').slice(0, 120), subjek:'Jawaban Tanya AI Jejak Pajak',
   }, opsi);
