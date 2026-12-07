@@ -19,18 +19,21 @@
   const AMBANG = 0.5, MAKS_TANYA = 500, MAKS_POTONGAN = 6, MAKS_PER_ATURAN = 2, MAKS_TEKS = 2400, MAKS_TOTAL = 15000;
   // Tambahan sesudah pencarian: bunyi pasal dari aturan pengubah dan ringkasan AI aturan inti.
   // Biasa: maks. 8 potongan / 20.000 huruf. Mode luas (pertanyaan "aspek apa saja"): maks. 14 potongan / 34.000 huruf.
-  const BIASA = { maks: 8, total: 19500, ubah: 2 }, LUAS = { maks: 18, isi: 16, total: 42000, ubah: 3, jangkar: 3 }, MAKS_RINGKAS = 1400, MAKS_RINGKAS_UBAH = 2400;
+  const BIASA = { maks: 8, total: 19500, ubah: 2 }, LUAS = { maks: 18, isi: 16, total: 42000, ubah: 2, jangkar: 3 }, MAKS_RINGKAS = 1400, MAKS_RINGKAS_UBAH = 2400;
   // G. Aspek baku untuk pertanyaan luas tentang usaha/sektor: pasal pasti yang selalu ikut, supaya cakupan tidak bergantung
   //    pada aspek yang dipilih AI. "pilih": pilih potongan yang memuat pola ini (pasal panjang yang terpecah).
   const POLA_USAHA = /usaha|bisnis|perusahaan|sektor|industri|dagang|toko|pabrik|umkm|peternak|pertani|perkebun|perikan|kehutan|tambak|restoran|kontraktor|ternak|tani|kebun/i;
   const POLA_PRIMER = /ternak|peternak|tani|pertanian|kebun|perkebunan|ikan|perikanan|tambak|hutan|kehutanan|sawit|padi|unggas|sapi|ayam|kambing|nelayan/i;
   const ASPEK_BAKU = [
     { nama: 'Kewajiban umum: tarif PPh badan dan orang pribadi (Pasal 17)', pasal: [['uu-7-2021', /Pasal 17 \(1\/2\)$/]] },
-    { nama: 'Kewajiban umum: PPh final persewaan tanah/bangunan (10%)', pasal: [['pp-34-2017', /^Pasal 4$/], ['pp-34-2017', /^Pasal 2$/]] },
+    { nama: 'Kewajiban umum: PPh final omzet (peredaran bruto) tertentu 0,5% dan siapa yang boleh memakainya',
+      pasal: [['pp-20-2026', /› Pasal 56$/], ['pp-20-2026', /› Pasal 57$/]] },
+    { nama: 'Kewajiban umum: PPh final persewaan tanah/bangunan (10%)', pasal: [['pp-34-2017', /^Pasal 4$/]] },
     { nama: 'Kewajiban umum: PPh final jasa konstruksi', pasal: [['pp-9-2022', /Pasal 3$/]] },
     { nama: 'Kewajiban umum: PPh Pasal 23 atas jasa lain', pasal: [['pmk-141-2015', /^Pasal 1 \(1\/5\)$/]] },
     { nama: 'Sektor primer: PPh Pasal 22 atas pembelian hasil pertanian/perkebunan/peternakan/perikanan (0,25%)', primer: true,
       pasal: [['pmk-51-2025', /^Pasal 3/, /hasil kehutanan, perkebunan, pertanian, peternakan/]] },
+    { nama: 'Sektor primer: PPN dibebaskan atas barang hasil/sarana sektor ini (PP 49/2022 Pasal 6)', primer: true, pasal: [['pp-49-2022', /^Pasal 6/, 'sektor']] },
     { nama: 'Sektor primer: PPN barang kebutuhan pokok (daging, telur, susu, dll.)', primer: true, pasal: [['pp-49-2022', /^Pasal 7$/]] },
     { nama: 'Sektor primer: Pajak Masukan atas penyerahan yang dibebaskan PPN', primer: true, pasal: [['pp-49-2022', /^Pasal 29$/]] },
   ];
@@ -186,6 +189,15 @@
   }
 
   /* ---------- Potongan tambahan: pasal pengubah (B), ringkasan AI (C), mode luas per aspek (A) ---------- */
+  // Istilah sektor dari pertanyaan (mis. "peternakan" -> "ternak"), untuk memastikan jangkar benar-benar tentang sektornya.
+  const KATA_PERTANYAAN = new Set(['aspek','perpajakan','pajak','dasar','dasarnya','hukum','hukumnya','aturan','aturannya','terkait','usaha','masukkan',
+    'jawaban','saja','sekalian','kewajiban','bisnis','sektor','kegiatan','ketentuan','perusahaan','apa','berapa','bagaimana','dengan','tolong','mohon',
+    'jelaskan','sebutkan','lengkap','lengkapnya','beserta','serta','dan','yang','untuk','atas','juga','dalam','mana','jenis','macam']);
+  function akarSektor(q) {
+    return [...new Set(istilahDari(q).kata.filter(w => !KATA_PERTANYAAN.has(w) && !/^\d/.test(w))
+      .map(w => w.replace(/^(pe[rnm]?|peng|pem)(?=[a-z]{4})/, '').replace(/(an|kan)$/, ''))
+      .filter(w => w.length >= 4))];
+  }
   function nomorPasal(label) {
     const m = [...String(label || '').matchAll(/Pasal\s+(\d+[A-Z]?)/g)];
     return m.length ? m[m.length - 1][1] : '';
@@ -273,9 +285,10 @@
     // 1) jangkar: pencarian atas pertanyaan asli (dengan istilah topik, mis. "peternakan") supaya aturan KHUSUS sektor
     //    (mis. PP 49/2022 Pasal 6 pembebasan PPN ternak/pakan) selalu ikut, walau nama aspek dari AI bersifat umum
     const nama0 = 'Ketentuan khusus yang menyebut kegiatan/sektor dalam pertanyaan';
+    const akar = akarSektor(q), memuatSektor = t => !akar.length || akar.some(a => lemah(t).includes(a));
     for (const p of cariPotongan(q, ekstra).potongan) {
       if (hasil.length >= LUAS.jangkar) break;
-      if (dicabut(p) || /^Ringkasan/.test(p.label)) continue;
+      if (dicabut(p) || /^Ringkasan/.test(p.label) || !memuatSektor(p.teks)) continue;   // jangkar harus menyebut sektornya
       ada.add(p.id + '|' + p.label); hasil.push({ ...p, aspek: nama0 }); total += p.teks.length;
     }
     // 2) aspek baku (G) untuk pertanyaan tentang usaha/sektor: pasal pasti (tarif badan, sewa 10%, konstruksi, PPh 23,
@@ -285,9 +298,11 @@
       for (const [id, pola, isi] of b.pasal) {
         const r = BYID[id], N = NASKAH[id];
         if (!r || !N || r.status === 'dicabut') continue;
-        const g = N.segs.find(x => pola.test(x.l) && (!isi || isi.test(x.t.replace(/\s+/g, ' '))));
+        const pilih = isi === 'sektor' ? (akar.length ? new RegExp(akar.map(a => a.replace(/[^a-z]/g, '')).join('|'), 'i') : null) : isi;
+        if (isi === 'sektor' && !pilih) continue;
+        const g = N.segs.find(x => pola.test(x.l) && !ada.has(id + '|' + x.l) && (!pilih || pilih.test(x.t.replace(/\s+/g, ' '))));
         if (!g) continue;
-        const t = g.t.replace(/[ \t]+/g, ' ').trim(), m = isi ? t.replace(/\s+/g, ' ').search(isi) : 0;
+        const t = g.t.replace(/[ \t]+/g, ' ').trim(), m = pilih ? Math.max(0, t.replace(/\s+/g, ' ').search(pilih) - 300) : 0;
         const p = buatPot(r, g.l, jendela(t.replace(/\s+/g, ' '), Math.max(0, m), MAKS_TEKS), '', b.nama.slice(0, 70));
         const key = p.id + '|' + p.label;
         if (ada.has(key) || total + p.teks.length > LUAS.total - 6000) continue;
