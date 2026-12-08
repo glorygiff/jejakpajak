@@ -26,7 +26,7 @@
   const POLA_PRIMER = /ternak|peternak|tani|pertanian|kebun|perkebunan|ikan|perikanan|tambak|hutan|kehutanan|sawit|padi|unggas|sapi|ayam|kambing|nelayan/i;
   const ASPEK_BAKU = [
     { nama: 'Kewajiban umum: tarif PPh badan dan orang pribadi (Pasal 17)', pasal: [['uu-7-2021', /Pasal 17 \(1\/2\)$/]] },
-    { nama: 'Kewajiban umum: pengurangan tarif 50% untuk badan beromzet sampai Rp50 miliar (UU PPh Pasal 31E)', pasal: [['uu-36-2008', /› Pasal 31E$/]] },
+    { nama: 'Kewajiban umum: pengurangan tarif 50% untuk badan beromzet sampai Rp50 miliar (UU PPh Pasal 31E)', pasal: [['uu-36-2008', /› Pasal 31E$/]], tetap: true },
     { nama: 'Kewajiban umum: PPh final omzet (peredaran bruto) tertentu 0,5% dan siapa yang boleh memakainya',
       pasal: [['pp-20-2026', /› Pasal 56$/], ['pp-20-2026', /› Pasal 57$/]] },
     { nama: 'Kewajiban umum: PPh final persewaan tanah/bangunan (10%)', pasal: [['pp-34-2017', /^Pasal 4$/]] },
@@ -34,6 +34,8 @@
     { nama: 'Kewajiban umum: PPh Pasal 23 atas jasa lain', pasal: [['pmk-141-2015', /^Pasal 1 \(1\/5\)$/]] },
     { nama: 'Kewajiban umum: PPh Pasal 21 karyawan, tarif efektif bulanan/TER (PP 58/2023 Pasal 2)', pasal: [['pp-58-2023', /^Pasal 2$/]] },
     { nama: 'Kewajiban umum: pembukuan atau pencatatan (UU KUP Pasal 28)', pasal: [['uu-28-2007', /› Pasal 28$/]] },
+    { nama: 'Khusus peternakan: penyusutan harta di bidang usaha peternakan (PMK 72/2023 Pasal 12)', syarat: /ternak/i,
+      pasal: [['pmk-72-2023', /^Pasal 12$/]] },
     { nama: 'Khusus peternakan: kriteria ternak yang PPN-nya dibebaskan', syarat: /ternak/i,
       pasal: [['pmk-142-2017', /› Pasal 5$/], ['pmk-267-2015', /^Pasal 5$/]] },
     { nama: 'Sektor primer: PPh Pasal 22 atas pembelian hasil pertanian/perkebunan/peternakan/perikanan (0,25%)', primer: true,
@@ -311,6 +313,8 @@
         if (!g) continue;
         const t = g.t.replace(/[ \t]+/g, ' ').trim(), m = pilih ? Math.max(0, t.replace(/\s+/g, ' ').search(pilih) - 300) : 0;
         const p = { ...buatPot(r, g.l, jendela(t.replace(/\s+/g, ' '), Math.max(0, m), MAKS_TEKS), '', b.nama.slice(0, 70)), baku: true };
+        // pasal yang diketahui belum pernah diubah walau aturannya berstatus "diubah" (mis. UU PPh Pasal 31E)
+        if (b.tetap) p.status = 'pasal ini masih berlaku (tidak ikut diubah)';
         const key = p.id + '|' + p.label;
         if (ada.has(key) || total + p.teks.length > LUAS.total - 6000) continue;
         ada.add(key); hasil.push(p); total += p.teks.length;
