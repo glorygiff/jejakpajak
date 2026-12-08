@@ -19,18 +19,20 @@
   const AMBANG = 0.5, MAKS_TANYA = 500, MAKS_POTONGAN = 6, MAKS_PER_ATURAN = 2, MAKS_TEKS = 2400, MAKS_TOTAL = 15000;
   // Tambahan sesudah pencarian: bunyi pasal dari aturan pengubah dan ringkasan AI aturan inti.
   // Biasa: maks. 8 potongan / 20.000 huruf. Mode luas (pertanyaan "aspek apa saja"): maks. 14 potongan / 34.000 huruf.
-  const BIASA = { maks: 8, total: 19500, ubah: 2 }, LUAS = { maks: 20, isi: 18, total: 44000, ubah: 2, jangkar: 3 }, MAKS_RINGKAS = 1400, MAKS_RINGKAS_UBAH = 2400;
+  const BIASA = { maks: 8, total: 19500, ubah: 2 }, LUAS = { maks: 22, isi: 20, total: 44000, ubah: 2, jangkar: 3 }, MAKS_RINGKAS = 1400, MAKS_RINGKAS_UBAH = 2400;
   // G. Aspek baku untuk pertanyaan luas tentang usaha/sektor: pasal pasti yang selalu ikut, supaya cakupan tidak bergantung
   //    pada aspek yang dipilih AI. "pilih": pilih potongan yang memuat pola ini (pasal panjang yang terpecah).
   const POLA_USAHA = /usaha|bisnis|perusahaan|sektor|industri|dagang|toko|pabrik|umkm|peternak|pertani|perkebun|perikan|kehutan|tambak|restoran|kontraktor|ternak|tani|kebun/i;
   const POLA_PRIMER = /ternak|peternak|tani|pertanian|kebun|perkebunan|ikan|perikanan|tambak|hutan|kehutanan|sawit|padi|unggas|sapi|ayam|kambing|nelayan/i;
   const ASPEK_BAKU = [
     { nama: 'Kewajiban umum: tarif PPh badan dan orang pribadi (Pasal 17)', pasal: [['uu-7-2021', /Pasal 17 \(1\/2\)$/]] },
+    { nama: 'Kewajiban umum: pengurangan tarif 50% untuk badan beromzet sampai Rp50 miliar (UU PPh Pasal 31E)', pasal: [['uu-36-2008', /› Pasal 31E$/]] },
     { nama: 'Kewajiban umum: PPh final omzet (peredaran bruto) tertentu 0,5% dan siapa yang boleh memakainya',
       pasal: [['pp-20-2026', /› Pasal 56$/], ['pp-20-2026', /› Pasal 57$/]] },
     { nama: 'Kewajiban umum: PPh final persewaan tanah/bangunan (10%)', pasal: [['pp-34-2017', /^Pasal 4$/]] },
     { nama: 'Kewajiban umum: PPh final jasa konstruksi', pasal: [['pp-9-2022', /Pasal 3$/]] },
     { nama: 'Kewajiban umum: PPh Pasal 23 atas jasa lain', pasal: [['pmk-141-2015', /^Pasal 1 \(1\/5\)$/]] },
+    { nama: 'Kewajiban umum: PPh Pasal 21 karyawan, tarif efektif bulanan/TER (PP 58/2023 Pasal 2)', pasal: [['pp-58-2023', /^Pasal 2$/]] },
     { nama: 'Kewajiban umum: pembukuan atau pencatatan (UU KUP Pasal 28)', pasal: [['uu-28-2007', /› Pasal 28$/]] },
     { nama: 'Khusus peternakan: kriteria ternak yang PPN-nya dibebaskan', syarat: /ternak/i,
       pasal: [['pmk-142-2017', /› Pasal 5$/], ['pmk-267-2015', /^Pasal 5$/]] },
@@ -315,7 +317,7 @@
       }
     }
     // 3) per aspek dari AI: kumpulkan calon tiap aspek, lalu isi bergiliran (1 per aspek per putaran, maks. 3 per aspek)
-    //    sampai 16 potongan, sehingga sisa 2 tempat untuk pasal pengubah / ringkasan AI
+    //    sampai LUAS.isi potongan, sehingga sisa 2 tempat untuk pasal pengubah / ringkasan AI
     const calon = aspek.map(a => cariPotongan(a.nama, { kata_kunci: a.kata_kunci || [], aturan: a.aturan || [] }, { tanpaTopik: true }).potongan
       .filter(p => !dicabut(p)).map(p => ({ ...p, aspek: a.nama.slice(0, 70) })));
     const dipakai = aspek.map(() => 0);
