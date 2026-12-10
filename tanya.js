@@ -23,6 +23,8 @@
   // G. Aspek baku untuk pertanyaan luas tentang usaha/sektor: pasal pasti yang selalu ikut, supaya cakupan tidak bergantung
   //    pada aspek yang dipilih AI. "pilih": pilih potongan yang memuat pola ini (pasal panjang yang terpecah).
   const POLA_USAHA = /usaha|bisnis|perusahaan|sektor|industri|dagang|toko|pabrik|umkm|peternak|pertani|perkebun|perikan|kehutan|tambak|restoran|kontraktor|ternak|tani|kebun/i;
+  // Penanda pertanyaan yang meminta gambaran luas (dipakai bersama POLA_USAHA sebagai cadangan penilaian AI)
+  const POLA_LUAS = /\baspek\b|apa saja|apa aja|pajak apa|jenis(-jenis)? pajak|perlakuan (perpajakan|pajak)|kewajiban (perpajakan|pajak)\b(?!\s*(pph|ppn|spt|pasal))/i;
   const POLA_PRIMER = /ternak|peternak|tani|pertanian|kebun|perkebunan|ikan|perikanan|tambak|hutan|kehutanan|sawit|padi|unggas|sapi|ayam|kambing|nelayan/i;
   const ASPEK_BAKU = [
     { nama: 'Kewajiban umum: tarif PPh badan dan orang pribadi (Pasal 17)', pasal: [['uu-7-2021', /Pasal 17 \(1\/2\)$/]] },
@@ -201,11 +203,25 @@
   const KATA_PERTANYAAN = new Set(['aspek','perpajakan','pajak','dasar','dasarnya','hukum','hukumnya','aturan','aturannya','terkait','usaha','masukkan',
     'jawaban','saja','sekalian','kewajiban','bisnis','sektor','kegiatan','ketentuan','perusahaan','apa','berapa','bagaimana','dengan','tolong','mohon',
     'jelaskan','sebutkan','lengkap','lengkapnya','beserta','serta','dan','yang','untuk','atas','juga','dalam','mana','jenis','macam']);
+  // Akar kata sektor/kegiatan dari pertanyaan (mis. "peternakan" -> "ternak"). Hanya kata yang JARANG di database
+  // yang dianggap sektor: kata perintah/umum ("berikan" -> "beri", "tuliskan", "tunjukkan") muncul di hampir semua
+  // aturan sehingga tidak boleh ikut menentukan bagian pasal yang dipilih. Dengan begitu hasil tidak bergantung pada
+  // susunan kata pertanyaan.
+  const reAkar = a => new RegExp('(?:^|[^a-z])(?:pe[rnm]?|peng|pem|di|ber)?' + a.replace(/[^a-z]/g, ''), 'i');
+  const _dfAkar = new Map();
+  function rasioAkar(a) {
+    if (_dfAkar.has(a)) return _dfAkar.get(a);
+    const re = reAkar(a), polos = a.replace(/[^a-z]/g, '');
+    let df = 0;
+    for (const r of ALL) { const f = NASKAH[r.id] ? NASKAH[r.id].full : ''; if ((r._idx.includes(polos) || f.includes(polos)) && (re.test(r._idx) || re.test(f))) df++; }
+    const v = ALL.length ? df / ALL.length : 0; _dfAkar.set(a, v); return v;
+  }
   function akarSektor(q) {
     return [...new Set(istilahDari(q).kata.filter(w => !KATA_PERTANYAAN.has(w) && !/^\d/.test(w))
       .map(w => w.replace(/^(pe[rnm]?|peng|pem)(?=[a-z]{4})/, '').replace(/(an|kan)$/, ''))
-      .filter(w => w.length >= 4))];
+      .filter(w => w.length >= 4))].filter(a => rasioAkar(a) <= 0.3);
   }
+  const reSektor = akar => akar.length ? new RegExp('(?:^|[^a-z])(?:pe[rnm]?|peng|pem|di|ber)?(?:' + akar.map(a => a.replace(/[^a-z]/g, '')).join('|') + ')', 'i') : null;
   function nomorPasal(label) {
     const m = [...String(label || '').matchAll(/Pasal\s+(\d+[A-Z]?)/g)];
     return m.length ? m[m.length - 1][1] : '';
@@ -295,12 +311,11 @@
     // 1) jangkar: pencarian atas pertanyaan asli (dengan istilah topik, mis. "peternakan") supaya aturan KHUSUS sektor
     //    (mis. PP 49/2022 Pasal 6 pembebasan PPN ternak/pakan) selalu ikut, walau nama aspek dari AI bersifat umum
     const nama0 = 'Ketentuan khusus yang menyebut kegiatan/sektor dalam pertanyaan';
-    const akar = akarSektor(q), memuatSektor = t => !akar.length || akar.some(a => lemah(t).includes(a));
-    for (const p of cariPotongan(q, ekstra).potongan) {
-      if (hasil.length >= LUAS.jangkar) break;
-      if (dicabut(p) || /^Ringkasan/.test(p.label) || !memuatSektor(p.teks)) continue;   // jangkar harus menyebut sektornya
-      ada.add(p.id + '|' + p.label); hasil.push({ ...p, aspek: nama0 }); total += p.teks.length;
-    }
+    const akar = akarSektor(q), reSek = reSektor(akar), memuatSektor = t => !reSek || reSek.test(lemah(t));
+    //    Calon jangkar dikumpulkan dulu, tetapi baru dimasukkan SETELAH aspek baku, supaya pasal pasti tidak tergeser oleh
+    //    batas huruf (hasil pencarian bergantung pada susunan kata pertanyaan; aspek baku tidak).
+    const calonJangkar = cariPotongan(q, ekstra).potongan
+      .filter(p => !dicabut(p) && !/^Ringkasan/.test(p.label) && memuatSektor(p.teks));   // jangkar harus menyebut sektornya
     // 2) aspek baku (G) untuk pertanyaan tentang usaha/sektor: pasal pasti (tarif badan, sewa 10%, konstruksi, PPh 23,
     //    dan untuk sektor primer: PPh 22 0,25%, PPN bahan pokok, pajak masukan)
     const baku = POLA_USAHA.test(q) ? ASPEK_BAKU.filter(b => (!b.primer || POLA_PRIMER.test(q)) && (!b.syarat || b.syarat.test(q))) : [];
@@ -308,11 +323,18 @@
       for (const [id, pola, isi] of b.pasal) {
         const r = BYID[id], N = NASKAH[id];
         if (!r || !N || r.status === 'dicabut') continue;
-        const pilih = isi === 'sektor' ? (akar.length ? new RegExp(akar.map(a => a.replace(/[^a-z]/g, '')).join('|'), 'i') : null) : isi;
+        const pilih = isi === 'sektor' ? reSek : isi;
         if (isi === 'sektor' && !pilih) continue;
-        const g = N.segs.find(x => pola.test(x.l) && !ada.has(id + '|' + x.l) && (!pilih || pilih.test(x.t.replace(/\s+/g, ' '))));
+        const cocok = N.segs.filter(x => pola.test(x.l) && !ada.has(id + '|' + x.l) && (!pilih || pilih.test(x.t.replace(/\s+/g, ' '))));
+        // Untuk pelaku usaha, yang lazim relevan adalah PENYERAHAN (penjualan) di dalam negeri, bukan impor: bila ada
+        // beberapa bagian pasal yang memuat sektornya, utamakan bagian yang istilah sektornya berada di bawah ketentuan
+        // "atas penyerahannya" (mis. PP 49/2022 Pasal 6 ayat (2), bukan ayat (1) tentang impor).
+        const posPenyerahan = x => { const tt = x.t.replace(/\s+/g, ' '), ps = pilih ? tt.search(pilih) : -1, pp = tt.search(/atas penyerahannya|yang diserahkan|atas penyerahan/i);
+          return pilih && pp >= 0 && ps > pp && ps - pp < MAKS_TEKS - 400 ? pp : -1; };
+        const g = (pilih && cocok.find(x => posPenyerahan(x) >= 0)) || cocok[0];
         if (!g) continue;
-        const t = g.t.replace(/[ \t]+/g, ' ').trim(), m = pilih ? Math.max(0, t.replace(/\s+/g, ' ').search(pilih) - 300) : 0;
+        const tg = g.t.replace(/\s+/g, ' '), pp = posPenyerahan(g);
+        const t = g.t.replace(/[ \t]+/g, ' ').trim(), m = pp >= 0 ? Math.max(0, pp - 120) : pilih ? Math.max(0, tg.search(pilih) - 300) : 0;
         const p = { ...buatPot(r, g.l, jendela(t.replace(/\s+/g, ' '), Math.max(0, m), MAKS_TEKS), '', b.nama.slice(0, 70)), baku: true };
         // pasal yang diketahui belum pernah diubah walau aturannya berstatus "diubah" (mis. UU PPh Pasal 31E)
         if (b.tetap) p.status = 'pasal ini masih berlaku (tidak ikut diubah)';
@@ -320,6 +342,14 @@
         if (ada.has(key) || total + p.teks.length > LUAS.total - 6000) continue;
         ada.add(key); hasil.push(p); total += p.teks.length;
       }
+    }
+    // 1b) jangkar dimasukkan dengan sisa batas huruf
+    let nJangkar = 0;
+    for (const p of calonJangkar) {
+      if (nJangkar >= LUAS.jangkar) break;
+      const key = p.id + '|' + p.label;
+      if (ada.has(key) || total + p.teks.length > LUAS.total - 6000) continue;
+      ada.add(key); hasil.push({ ...p, aspek: nama0 }); total += p.teks.length; nJangkar++;
     }
     // 3) per aspek dari AI: kumpulkan calon tiap aspek, lalu isi bergiliran (1 per aspek per putaran, maks. 3 per aspek)
     //    sampai LUAS.isi potongan, sehingga sisa 2 tempat untuk pasal pengubah / ringkasan AI
@@ -715,7 +745,11 @@
     let ekstra = null;
     const ist = istilahDari(q);
     const asing = ist.kata.some(w => JANGKAR_ASING.has(w));
-    if ((q.length >= 60 || ist.kata.length >= 4 || asing) && ist.kata.some(w => JANGKAR.has(w)) && !rujukanDalam(q).size) {
+    // Tahap pemahaman pertanyaan oleh AI dipakai untuk SEMUA pertanyaan pajak/usaha, tidak bergantung panjang kalimat:
+    // "aspek pajak usaha peternakan" (pendek) dan "Apa saja aspek perpajakan terkait usaha peternakan?" (panjang)
+    // harus diperlakukan sama. Jatah tidak bertambah (tiket dari /kunci dipakai untuk /tanya).
+    // Dilewati hanya bila pertanyaan sudah menyebut nomor aturan (pencarian langsung lebih tepat).
+    if ((asing || ist.kata.some(w => JANGKAR.has(w)) || POLA_USAHA.test(q)) && ist.kata.length >= 1 && !rujukanDalam(q).size) {
       el.kirim.disabled = true;
       tampilHasil(q, '', [], '', 'Menerjemahkan pertanyaan ke istilah peraturan…');
       try {
@@ -732,7 +766,11 @@
       }
     }
 
-    const luas = !!(ekstra && Array.isArray(ekstra.aspek) && ekstra.aspek.length >= 2);
+    // Mode luas: AI menilai pertanyaan meminta gambaran luas (>= 2 aspek), ATAU pertanyaan jelas meminta gambaran
+    // kewajiban pajak suatu usaha/sektor (cadangan bila AI keliru menilai), selama tahap pemahaman berhasil (ada tiket).
+    const nAspek = ekstra && Array.isArray(ekstra.aspek) ? ekstra.aspek.length : 0;
+    const luas = !!(ekstra && ekstra.tiket && (nAspek >= 2 || (POLA_LUAS.test(q) && POLA_USAHA.test(q))));
+    if (luas && !Array.isArray(ekstra.aspek)) ekstra.aspek = [];
     let potongan;
     if (luas) {
       potongan = kumpulkanLuas(q, ekstra);
@@ -751,7 +789,7 @@
     const ctl = new AbortController(); ST.jalan = ctl;
     el.kirim.disabled = true;
     let teks = '', terakhir = 0;
-    tampilHasil(q, '', potongan, '', luas ? `Membaca ${potongan.length} pasal dari ${ekstra.aspek.length} aspek…` : `Membaca ${potongan.length} pasal aturan…`);
+    tampilHasil(q, '', potongan, '', luas && nAspek ? `Membaca ${potongan.length} pasal dari ${nAspek} aspek…` : `Membaca ${potongan.length} pasal aturan…`);
     try {
       const kirimTanya = (pot, modeLuas) => fetch(ALAMAT + '/tanya', {
         method: 'POST', signal: ctl.signal, cache: 'no-store',
