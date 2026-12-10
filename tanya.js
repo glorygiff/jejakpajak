@@ -36,17 +36,38 @@
     { nama: 'Kewajiban umum: PPh final jasa konstruksi', pasal: [['pp-9-2022', /Pasal 3$/]] },
     { nama: 'Kewajiban umum: PPh Pasal 23 atas jasa lain', pasal: [['pmk-141-2015', /^Pasal 1 \(1\/5\)$/]] },
     { nama: 'Kewajiban umum: PPh Pasal 21 karyawan, tarif efektif bulanan/TER (PP 58/2023 Pasal 2)', pasal: [['pp-58-2023', /^Pasal 2$/]] },
+    { nama: 'Kewajiban umum: tarif PPN 12% dengan DPP nilai lain 11/12 untuk barang/jasa non-mewah (PMK 131/2024)', bukanPrimer: true,
+      pasal: [['pmk-131-2024', /^Pasal 2$/], ['pmk-131-2024', /^Pasal 3$/]] },
     { nama: 'Kewajiban umum: pembukuan atau pencatatan (UU KUP Pasal 28)', pasal: [['uu-28-2007', /› Pasal 28$/]] },
-    { nama: 'Khusus peternakan: penyusutan harta di bidang usaha peternakan (PMK 72/2023 Pasal 12)', syarat: /ternak/i,
-      pasal: [['pmk-72-2023', /^Pasal 12$/]] },
+    { nama: 'Sektor primer: penyusutan bidang usaha tertentu (kehutanan, perkebunan tanaman keras, peternakan)', primer: true,
+      pasal: [['pmk-72-2023', /^Pasal 12$/], ['pmk-72-2023', /^Pasal 13$/]] },
     { nama: 'Khusus peternakan: kriteria ternak yang PPN-nya dibebaskan', syarat: /ternak/i,
       pasal: [['pmk-142-2017', /› Pasal 5$/], ['pmk-267-2015', /^Pasal 5$/]] },
     { nama: 'Sektor primer: PPh Pasal 22 atas pembelian hasil pertanian/perkebunan/peternakan/perikanan (0,25%)', primer: true,
       pasal: [['pmk-51-2025', /^Pasal 3/, /hasil kehutanan, perkebunan, pertanian, peternakan/]] },
     { nama: 'Sektor primer: PPN dibebaskan atas barang hasil/sarana sektor ini (PP 49/2022 Pasal 6)', primer: true, pasal: [['pp-49-2022', /^Pasal 6/, 'sektor']] },
-    { nama: 'Sektor primer: PPN dibebaskan: kebutuhan pokok (daging, telur, susu)', primer: true, pasal: [['pp-49-2022', /^Pasal 7$/]] },
+    { nama: 'Sektor primer: PPN dibebaskan: kebutuhan pokok (beras, daging, telur, susu, buah, sayur)', primer: true, pasal: [['pp-49-2022', /^Pasal 7$/]] },
     { nama: 'Sektor primer: Pajak Masukan atas penyerahan yang dibebaskan PPN', primer: true, pasal: [['pp-49-2022', /^Pasal 29$/]] },
   ];
+  // Pasal yang menyesatkan bila dibaca tanpa pasangannya: [id, label pasal, label pasangan].
+  // PMK 131/2024 Pasal 2 (12% x harga jual) hanya untuk barang mewah; barang/jasa lain memakai Pasal 3 (12% x 11/12).
+  const PASANGAN = [['pmk-131-2024', 'Pasal 2', 'Pasal 3'], ['pmk-131-2024', 'Pasal 3', 'Pasal 2']];
+  function tambahPasangan(pot, maks, batasHuruf) {
+    const hasil = pot.slice();
+    const huruf = () => hasil.reduce((t, p) => t + p.teks.length, 0);
+    for (const [id, a, b] of PASANGAN) {
+      const i = hasil.findIndex(p => p.id === id && p.label === a);
+      if (i < 0 || hasil.some(p => p.id === id && p.label === b)) continue;
+      const r = BYID[id], N = NASKAH[id], g = N && N.segs.find(x => x.l === b);
+      if (!r || !g) continue;
+      if (hasil.length >= maks || huruf() + Math.min(g.t.length, MAKS_TEKS) > batasHuruf) {
+        const j = hasil.map(p => !p.baku).lastIndexOf(true); if (j <= i) continue; hasil.splice(j, 1);
+        if (huruf() + Math.min(g.t.length, MAKS_TEKS) > batasHuruf) continue;
+      }
+      hasil.splice(i + 1, 0, { ...buatPot(r, b, g.t.slice(0, MAKS_TEKS), '', hasil[i].aspek), ...(hasil[i].baku ? { baku: true } : {}) });
+    }
+    return hasil;
+  }
   const KUNCI_PERANGKAT = 'jejak-aturan-pajak:perangkat:v1';
   const KUNCI_RIWAYAT = 'jejak-aturan-pajak:tanya-riwayat:v1';
   const CONTOH = [
@@ -318,7 +339,7 @@
       .filter(p => !dicabut(p) && !/^Ringkasan/.test(p.label) && memuatSektor(p.teks));   // jangkar harus menyebut sektornya
     // 2) aspek baku (G) untuk pertanyaan tentang usaha/sektor: pasal pasti (tarif badan, sewa 10%, konstruksi, PPh 23,
     //    dan untuk sektor primer: PPh 22 0,25%, PPN bahan pokok, pajak masukan)
-    const baku = POLA_USAHA.test(q) ? ASPEK_BAKU.filter(b => (!b.primer || POLA_PRIMER.test(q)) && (!b.syarat || b.syarat.test(q))) : [];
+    const baku = POLA_USAHA.test(q) ? ASPEK_BAKU.filter(b => (!b.primer || POLA_PRIMER.test(q)) && (!b.bukanPrimer || !POLA_PRIMER.test(q)) && (!b.syarat || b.syarat.test(q))) : [];
     for (const b of baku) {
       for (const [id, pola, isi] of b.pasal) {
         const r = BYID[id], N = NASKAH[id];
@@ -781,6 +802,7 @@
       potongan = lengkapiPotongan(potongan, BIASA, ekstra && potongan.length ? [potongan[0].id] : [],
         [...istilahDari(q).kata, ...((ekstra && ekstra.kata_kunci) || []).flatMap(k => lemah(k).split(/\s+/))].filter(k => k.length >= 4));
     }
+    potongan = tambahPasangan(potongan, luas ? LUAS.maks : BIASA.maks, luas ? LUAS.total : BIASA.total);
     if (!potongan.length && !ekstra) {
       tampilHasil(q, '', [], 'Tidak ditemukan pasal yang cocok dengan pertanyaan ini di database, jadi pertanyaan tidak dikirim ke AI dan jatah tidak terpakai. Coba kata kunci yang lebih spesifik, misalnya istilah atau nomor aturannya.');
       return;
