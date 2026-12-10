@@ -29,6 +29,7 @@
     { nama: 'Kewajiban umum: pengurangan tarif 50% untuk badan beromzet sampai Rp50 miliar (UU PPh Pasal 31E)', pasal: [['uu-36-2008', /› Pasal 31E$/]], tetap: true },
     { nama: 'Kewajiban umum: PPh final omzet (peredaran bruto) tertentu 0,5% dan siapa yang boleh memakainya',
       pasal: [['pp-20-2026', /› Pasal 56$/], ['pp-20-2026', /› Pasal 57$/]] },
+    { nama: 'Kewajiban umum: PPh final 0,5% saat dipotong/dipungut pembeli (Surat Keterangan)', pasal: [['pmk-164-2023', /^Pasal 8 \(1\/2\)$/]] },
     { nama: 'Kewajiban umum: PPh final persewaan tanah/bangunan (10%)', pasal: [['pp-34-2017', /^Pasal 4$/]] },
     { nama: 'Kewajiban umum: PPh final jasa konstruksi', pasal: [['pp-9-2022', /Pasal 3$/]] },
     { nama: 'Kewajiban umum: PPh Pasal 23 atas jasa lain', pasal: [['pmk-141-2015', /^Pasal 1 \(1\/5\)$/]] },
@@ -41,7 +42,7 @@
     { nama: 'Sektor primer: PPh Pasal 22 atas pembelian hasil pertanian/perkebunan/peternakan/perikanan (0,25%)', primer: true,
       pasal: [['pmk-51-2025', /^Pasal 3/, /hasil kehutanan, perkebunan, pertanian, peternakan/]] },
     { nama: 'Sektor primer: PPN dibebaskan atas barang hasil/sarana sektor ini (PP 49/2022 Pasal 6)', primer: true, pasal: [['pp-49-2022', /^Pasal 6/, 'sektor']] },
-    { nama: 'Sektor primer: PPN barang kebutuhan pokok (daging, telur, susu, dll.)', primer: true, pasal: [['pp-49-2022', /^Pasal 7$/]] },
+    { nama: 'Sektor primer: PPN dibebaskan: kebutuhan pokok (daging, telur, susu)', primer: true, pasal: [['pp-49-2022', /^Pasal 7$/]] },
     { nama: 'Sektor primer: Pajak Masukan atas penyerahan yang dibebaskan PPN', primer: true, pasal: [['pp-49-2022', /^Pasal 29$/]] },
   ];
   const KUNCI_PERANGKAT = 'jejak-aturan-pajak:perangkat:v1';
@@ -588,7 +589,8 @@
   function htmlSumber(pot, adaJawaban) {
     // Catatan status digabung per aturan (satu aturan bisa muncul di dua potongan) dan hanya tampil bila ada jawaban.
     const perAturan = new Map();
-    pot.forEach((p, i) => { const r = BYID[p.id]; if (r && (r.status === 'dicabut' || r.status === 'diubah')) { if (!perAturan.has(r.id)) perAturan.set(r.id, { r, no: [] }); perAturan.get(r.id).no.push(i + 1); } });
+    const tetap = p => /^pasal ini masih berlaku/.test(p.status || '');   // pasal yang tidak ikut diubah (mis. UU PPh Pasal 31E)
+    pot.forEach((p, i) => { const r = BYID[p.id]; if (r && (r.status === 'dicabut' || (r.status === 'diubah' && !tetap(p)))) { if (!perAturan.has(r.id)) perAturan.set(r.id, { r, no: [] }); perAturan.get(r.id).no.push(i + 1); } });
     // cukup sebut pengubah/pencabut TERBARU (UU KUP misalnya sudah belasan kali diubah)
     const terbaru = ids => (ids || []).map(id => BYID[id]).filter(Boolean).sort((a, b) => (+b.th || 0) - (+a.th || 0));
     const oleh = (kata, ids) => { const rs = terbaru(ids); return !rs.length ? '' : rs.length > 1 ? `${kata} beberapa kali, terakhir oleh ${cite(rs[0])}` : `${kata} oleh ${cite(rs[0])}`; };
@@ -607,7 +609,8 @@
       <div style="display:grid;gap:6px"><span class="label">${adaJawaban ? 'Dasar yang dibaca AI' : 'Pasal yang ditemukan di database'} (ketuk untuk membuka naskah)</span>
       <div class="tq-sumber">${pot.map((p, i) => { const r = BYID[p.id]; return `<button type="button" class="tq-src" data-tq-buka="${i}">
         <span class="tq-n">[${i + 1}]</span><span><span class="cite">${esc(r ? cite(r) : p.sumber)}</span> <span class="tq-l">· ${esc(p.label)}</span>
-        ${r ? `<span class="pill ${esc(r.status)}" style="margin-left:6px">${esc(STATUS[r.status] || r.status)}</span>` : ''}<br><span class="tq-l">${esc(r ? r.judul : '')}</span></span></button>`; }).join('')}</div></div>
+        ${r ? (tetap(p) && r.status === 'diubah' ? '<span class="pill berlaku" style="margin-left:6px">Pasal masih berlaku</span>'
+          : `<span class="pill ${esc(r.status)}" style="margin-left:6px">${esc(STATUS[r.status] || r.status)}</span>`) : ''}<br><span class="tq-l">${esc(r ? r.judul : '')}</span></span></button>`; }).join('')}</div></div>
       ${adaJawaban ? '<p class="chain" style="margin:0">Jawaban disusun AI dari aturan di atas dan bisa keliru. Sebelum digunakan, cocokkan dengan naskah.</p>' : ''}`;
   }
   function htmlJawaban(teks, pot) {
